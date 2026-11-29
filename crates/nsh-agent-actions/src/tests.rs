@@ -4311,6 +4311,7 @@ fn an_input_press_to_focus_uses_its_touch_overlay_after_scrolling() {
     ];
     let typed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let presses = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let pressed_at = Arc::new(Mutex::new(Vec::new()));
     let agent = Agent::requiring_native_hit_test(
         scrolling_scene(nodes),
         Box::new(GateNative {
@@ -4320,7 +4321,7 @@ fn an_input_press_to_focus_uses_its_touch_overlay_after_scrolling() {
             hit: Ok(Some(2)),
             hits: Arc::new(Mutex::new(Vec::new())),
             presses: presses.clone(),
-            pressed_at: Arc::new(Mutex::new(Vec::new())),
+            pressed_at: pressed_at.clone(),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: typed.clone(),
             viewport: size(px(100.0), px(100.0)),
@@ -4329,6 +4330,13 @@ fn an_input_press_to_focus_uses_its_touch_overlay_after_scrolling() {
 
     agent.type_node(4, "123").unwrap();
 
+    assert!(GATE_SCROLLED.with(std::cell::Cell::get));
+    let mut target_after_scroll = target;
+    target_after_scroll.origin.y = Points(target_after_scroll.origin.y.0 - 20.0);
+    assert_eq!(
+        *pressed_at.lock().unwrap(),
+        vec![target_after_scroll.center()]
+    );
     assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 1);
     assert_eq!(typed.load(std::sync::atomic::Ordering::Relaxed), 1);
     assert_eq!(GATE_FOCUSED.with(std::cell::Cell::get), Some(4));
