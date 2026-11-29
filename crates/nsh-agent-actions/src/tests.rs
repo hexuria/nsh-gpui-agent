@@ -3531,7 +3531,11 @@ fn overlay_agent_with(
             semantic_node(1, None, false, SemanticTarget::View),
             semantic_node(2, Some(1), false, SemanticTarget::View),
             input,
-            semantic_node(4, Some(2), pressable, SemanticTarget::View),
+            {
+                let mut overlay = semantic_node(4, Some(2), pressable, SemanticTarget::View);
+                overlay.touch = true;
+                overlay
+            },
             semantic_node(5, Some(1), false, SemanticTarget::View),
         ]),
         Box::new(GateNative {
@@ -3581,7 +3585,11 @@ fn a_modal_input_under_its_own_overlay_ignores_the_logical_host_clip() {
             host,
             modal,
             input,
-            semantic_node(4, Some(2), false, SemanticTarget::View),
+            {
+                let mut overlay = semantic_node(4, Some(2), false, SemanticTarget::View);
+                overlay.touch = true;
+                overlay
+            },
             semantic_node(5, Some(1), false, SemanticTarget::View),
         ]),
         Box::new(GateNative {

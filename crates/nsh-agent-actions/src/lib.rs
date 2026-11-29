@@ -1160,6 +1160,7 @@ impl Agent {
             selected,
             &selector,
             Some(owner),
+            false,
         )?;
         self.native.press(at);
         self.settled()?;
@@ -1195,6 +1196,7 @@ impl Agent {
             &selector,
             Some(owner),
             true,
+            false,
             false,
         )?;
         self.native.press(at);
@@ -1255,6 +1257,7 @@ impl Agent {
             Some(id),
             true,
             true,
+            false,
         )?;
         self.hold_long_press(id, at, hold)
     }
@@ -1406,7 +1409,7 @@ impl Agent {
     /// re-hit-tested, and the press must then have given the input the
     /// focus. Any other occluder refuses the press.
     fn press_and_await_focus(&self, id: NodeId, node: &SemanticNode) -> Result<(), String> {
-        let error = match self.node_point(id) {
+        let error = match self.input_focus_point(id) {
             Ok(at) => {
                 self.native.press(at);
                 // The press is not the focus yet: a platform can hand the
@@ -1502,19 +1505,21 @@ impl Agent {
         }
         let mut current = Some(hit);
         let mut inside = false;
+        let mut observes_touch = false;
         while let Some(view) = current {
+            if let Some(node) = by_id.get(&view) {
+                observes_touch |= node.touch;
+                if node.pressable || node.long_press || (node.input && node.id != id) {
+                    return false;
+                }
+            }
             if view == component {
                 inside = true;
                 break;
             }
-            if let Some(node) = by_id.get(&view)
-                && (node.pressable || node.long_press || (node.input && node.id != id))
-            {
-                return false;
-            }
             current = parents.get(&view).copied().flatten();
         }
-        if !inside {
+        if !inside || !observes_touch {
             return false;
         }
         match self.press_receiver(nodes, &by_id, &parents, &hidden_press_owners, hit, at) {
@@ -1943,6 +1948,35 @@ impl Agent {
         self.actionable_point_scrolling_clear(id, geometry.owner, at, &selector)
     }
 
+    /// The input-focus path may accept a raw-touch overlay of the input's
+    /// own component; every other gesture keeps the strict hit target.
+    fn input_focus_point(&self, id: NodeId) -> Result<Point<Points>, String> {
+        self.settled_and_keyboard()?;
+        let selector = format!("node {id}");
+        let node = self
+            .scene
+            .semantic_tree()?
+            .into_iter()
+            .find(|node| node.id == id)
+            .ok_or_else(|| format!("`{selector}` is offscreen (node unavailable)"))?;
+        if !node.enabled {
+            return Err(format!("`{selector}` is disabled"));
+        }
+        let at = self.target_point(id, &selector)?;
+        let geometry = self
+            .target_geometry(&node)
+            .ok_or_else(|| format!("`{selector}` is offscreen (no native bounds)"))?;
+        self.actionable_point_with_press_owner_scrolling_clear_count(
+            id,
+            geometry.owner,
+            at,
+            &selector,
+            None,
+            true,
+        )
+        .map(|(point, _)| point)
+    }
+
     /// Checks that the native hit at `at` is enabled and supports `actionability`.
     fn checked_point_target(
         &self,
@@ -2087,6 +2121,7 @@ impl Agent {
                 Some(action_target),
                 true,
                 true,
+                false,
             )?
         } else {
             self.explicit_actionable_point(target, id, at, &selector)?
@@ -2444,6 +2479,7 @@ impl Agent {
             None,
             false,
             false,
+            false,
         )
     }
 
@@ -2484,6 +2520,7 @@ impl Agent {
             fallback,
             selector,
             press_owner,
+            false,
         )
         .map(|(point, _)| point)
     }
@@ -2497,6 +2534,7 @@ impl Agent {
         fallback: Point<Points>,
         selector: &str,
         press_owner: Option<NodeId>,
+        allow_input_overlay: bool,
     ) -> Result<(Point<Points>, usize), String> {
         let mut at = fallback;
         let mut scrolled = 0;
@@ -2510,6 +2548,7 @@ impl Agent {
                 press_owner,
                 false,
                 false,
+                allow_input_overlay,
             ) {
                 Ok(point) => return Ok((point, scrolled)),
                 Err(error) => {
@@ -2570,7 +2609,16 @@ impl Agent {
         at: Point<Points>,
         selector: &str,
     ) -> Result<Point<Points>, String> {
-        self.actionable_point_with_press_owner(id, native_owner, at, selector, None, true, false)
+        self.actionable_point_with_press_owner(
+            id,
+            native_owner,
+            at,
+            selector,
+            None,
+            true,
+            false,
+            false,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2583,6 +2631,7 @@ impl Agent {
         press_owner: Option<NodeId>,
         explicit: bool,
         for_long_press: bool,
+        allow_input_overlay: bool,
     ) -> Result<Point<Points>, String> {
         if !self.require_hit_test {
             return Ok(fallback);
@@ -2804,7 +2853,8 @@ impl Agent {
                         }
                         None => {
                             is_descendant_or_same(hit, native_owner, &parents)
-                                || (target.input
+                                || (allow_input_overlay
+                                    && target.input
                                     && target.parent.is_some_and(|component| {
                                         self.overlay_passes(&nodes, hit, target.id, component, at)
                                     }))
@@ -3202,6 +3252,7 @@ impl Agent {
             Some(id),
             false,
             true,
+            false,
         )?;
         self.hold_long_press(id, at, hold)
     }
