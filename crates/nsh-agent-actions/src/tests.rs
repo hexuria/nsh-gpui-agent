@@ -315,13 +315,13 @@ impl GateNative {
                 .map(|(id, _)| *id)
                 .max());
         }
-        if GATE_SCROLLED.with(std::cell::Cell::get)
-            && let Some(hit) = GATE_HIT_AFTER_SCROLL.with(std::cell::Cell::get)
+        if (at.y.0 - self.viewport.height.0 / 2.0).abs() < 1.0
+            && let Some(hit) = GATE_HIT_AT_SCROLL_MIDDLE.with(std::cell::Cell::get)
         {
             return Ok(Some(hit));
         }
-        if (at.y.0 - self.viewport.height.0 / 2.0).abs() < 1.0
-            && let Some(hit) = GATE_HIT_AT_SCROLL_MIDDLE.with(std::cell::Cell::get)
+        if GATE_SCROLLED.with(std::cell::Cell::get)
+            && let Some(hit) = GATE_HIT_AFTER_SCROLL.with(std::cell::Cell::get)
         {
             return Ok(Some(hit));
         }
@@ -3518,29 +3518,48 @@ fn overlay_agent_with(
     Arc<Mutex<Vec<Point<Points>>>>,
     Arc<std::sync::atomic::AtomicUsize>,
 ) {
+    overlay_agent_shaped(hit, focus_on_press, pressable, false, true, false, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn overlay_agent_shaped(
+    hit: NodeId,
+    focus_on_press: Option<NodeId>,
+    pressable: bool,
+    parent_touch: bool,
+    overlay_touch: bool,
+    overlay_modal: bool,
+    overlay_bounds: Option<Bounds<Points>>,
+) -> (
+    Agent,
+    Arc<Mutex<Vec<Point<Points>>>>,
+    Arc<std::sync::atomic::AtomicUsize>,
+) {
     GATE_KEYBOARD.with(|frame| frame.set(None));
     GATE_FOCUSED.with(|id| id.set(None));
     GATE_FOCUS_ON_PRESS.with(|id| id.set(focus_on_press));
     let field = Bounds::new(point(px(10.0), px(10.0)), size(px(60.0), px(20.0)));
+    let overlay_bounds = overlay_bounds.unwrap_or(field);
     let pressed_at = Arc::new(Mutex::new(Vec::new()));
     let typed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let mut input = semantic_node(3, Some(2), false, SemanticTarget::View);
     input.input = true;
+    let mut parent = semantic_node(2, Some(1), false, SemanticTarget::View);
+    parent.touch = parent_touch;
+    let mut overlay = semantic_node(4, Some(2), pressable, SemanticTarget::View);
+    overlay.touch = overlay_touch;
+    overlay.modal = overlay_modal;
     let agent = Agent::requiring_native_hit_test(
         target_scene(vec![
             semantic_node(1, None, false, SemanticTarget::View),
-            semantic_node(2, Some(1), false, SemanticTarget::View),
+            parent,
             input,
-            {
-                let mut overlay = semantic_node(4, Some(2), pressable, SemanticTarget::View);
-                overlay.touch = true;
-                overlay
-            },
+            overlay,
             semantic_node(5, Some(1), false, SemanticTarget::View),
         ]),
         Box::new(GateNative {
             windows: None,
-            bounds: [(2, field), (3, field), (4, field), (5, field)].into(),
+            bounds: [(2, field), (3, field), (4, overlay_bounds), (5, field)].into(),
             text_bounds: Default::default(),
             hit: Ok(Some(hit)),
             hits: Arc::new(Mutex::new(Vec::new())),
@@ -3616,6 +3635,31 @@ fn a_modal_input_under_its_own_overlay_ignores_the_logical_host_clip() {
     agent.type_node(3, "123456").unwrap();
     assert_eq!(*pressed_at.lock().unwrap(), vec![point(px(40.0), px(20.0))]);
     assert_eq!(typed.load(std::sync::atomic::Ordering::Relaxed), 1);
+    GATE_FOCUS_ON_PRESS.with(|id| id.set(None));
+    GATE_FOCUSED.with(|id| id.set(None));
+}
+
+#[test]
+fn a_cover_relies_on_its_own_touch_not_an_ancestors() {
+    let (agent, pressed_at, typed) =
+        overlay_agent_shaped(4, Some(3), false, true, false, false, None);
+    let error = agent.type_node(3, "1").unwrap_err();
+    assert!(error.starts_with("occluded_by: 4"), "{error}");
+    assert!(pressed_at.lock().unwrap().is_empty());
+    assert_eq!(typed.load(std::sync::atomic::Ordering::Relaxed), 0);
+    GATE_FOCUS_ON_PRESS.with(|id| id.set(None));
+    GATE_FOCUSED.with(|id| id.set(None));
+}
+
+#[test]
+fn a_larger_touch_modal_scrim_is_not_the_inputs_overlay() {
+    let scrim = Bounds::new(point(px(0.0), px(0.0)), size(px(100.0), px(100.0)));
+    let (agent, pressed_at, typed) =
+        overlay_agent_shaped(4, Some(3), false, false, true, true, Some(scrim));
+    let error = agent.type_node(3, "1").unwrap_err();
+    assert!(error.starts_with("occluded_by: 4"), "{error}");
+    assert!(pressed_at.lock().unwrap().is_empty());
+    assert_eq!(typed.load(std::sync::atomic::Ordering::Relaxed), 0);
     GATE_FOCUS_ON_PRESS.with(|id| id.set(None));
     GATE_FOCUSED.with(|id| id.set(None));
 }

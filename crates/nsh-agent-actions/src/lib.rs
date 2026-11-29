@@ -1382,11 +1382,12 @@ impl Agent {
     }
 
     /// After a press or a focus request meant to give input `id` the
-    /// focus: the focus once the gesture has settled. A platform that
-    /// cannot report the focus ([`StrictNative::focus_known`] false: its
-    /// `focused` never answers) is trusted once quiet, or every type on it
-    /// would refuse (hexuria/nsh-gpui-agent#26 T1). One that can must show
-    /// `id` focused; the error names the node that has the focus.
+    /// focus: the focus checked once after the gesture has settled. A
+    /// platform that cannot report the focus ([`StrictNative::focus_known`]
+    /// false: its `focused` never answers) trusts `None` once quiet, or
+    /// every type on it would refuse (hexuria/nsh-gpui-agent#26 T1). One
+    /// that can must show `id` focused; the error names the node that has
+    /// the focus.
     fn await_focused(&self, id: NodeId, what: &str) -> Result<(), String> {
         self.settled()?;
         match self.native.focused() {
@@ -1503,15 +1504,27 @@ impl Agent {
         if hidden_press_owners.contains_key(&hit) {
             return false;
         }
+        let Some(hit_node) = by_id.get(&hit) else {
+            return false;
+        };
+        if !hit_node.touch || hit_node.modal {
+            return false;
+        }
+        let matching_bounds = self
+            .native
+            .bounds(hit)
+            .zip(self.native.bounds(id))
+            .is_some_and(|(hit, input)| covers(hit, input));
+        if !matching_bounds {
+            return false;
+        }
         let mut current = Some(hit);
         let mut inside = false;
-        let mut observes_touch = false;
         while let Some(view) = current {
-            if let Some(node) = by_id.get(&view) {
-                observes_touch |= node.touch;
-                if node.pressable || node.long_press || (node.input && node.id != id) {
-                    return false;
-                }
+            if let Some(node) = by_id.get(&view)
+                && (node.pressable || node.long_press || (node.input && node.id != id))
+            {
+                return false;
             }
             if view == component {
                 inside = true;
@@ -1519,7 +1532,7 @@ impl Agent {
             }
             current = parents.get(&view).copied().flatten();
         }
-        if !inside || !observes_touch {
+        if !inside {
             return false;
         }
         match self.press_receiver(nodes, &by_id, &parents, &hidden_press_owners, hit, at) {
