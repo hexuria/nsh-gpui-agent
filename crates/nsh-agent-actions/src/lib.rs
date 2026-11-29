@@ -1584,7 +1584,11 @@ impl Agent {
         if !(node.input && self.native.focused() == Some(id)) {
             // The node's window first, as every node action does: the focus
             // and the keys go where the node is.
-            let _ = self.node_point(id)?;
+            let _ = if node.input {
+                self.input_focus_point(id)?
+            } else {
+                self.node_point(id)?
+            };
             if let Err(error) = self.native.focus_node(id) {
                 if node.input && error == NATIVE_FOCUS_UNSUPPORTED {
                     // A posted press, then keys sent at once, is the same

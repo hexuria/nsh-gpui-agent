@@ -3631,6 +3631,19 @@ fn an_input_under_another_view_is_not_pressed() {
 }
 
 #[test]
+fn a_key_to_an_input_under_its_touch_overlay_waits_for_focus() {
+    let (agent, _, _) = overlay_agent(4, Some(3));
+    let error = agent.key_node(3, "enter").unwrap_err();
+    assert_eq!(
+        error,
+        "this platform's test agent presses no hardware keys: run the test headless"
+    );
+    assert_eq!(GATE_FOCUSED.with(std::cell::Cell::get), Some(3));
+    GATE_FOCUS_ON_PRESS.with(|id| id.set(None));
+    GATE_FOCUSED.with(|id| id.set(None));
+}
+
+#[test]
 fn an_overlay_press_that_does_not_focus_the_input_fails_and_types_nothing() {
     let (agent, _, typed) = overlay_agent(4, None);
     let error = agent.type_node(3, "1").unwrap_err();
