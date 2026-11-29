@@ -2802,7 +2802,13 @@ impl Agent {
                                 }
                             }
                         }
-                        None => is_descendant_or_same(hit, native_owner, &parents),
+                        None => {
+                            is_descendant_or_same(hit, native_owner, &parents)
+                                || (target.input
+                                    && target.parent.is_some_and(|component| {
+                                        self.overlay_passes(&nodes, hit, target.id, component, at)
+                                    }))
+                        }
                     } =>
                 {
                     return Ok(at);

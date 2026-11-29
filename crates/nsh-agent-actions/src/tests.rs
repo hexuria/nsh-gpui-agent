@@ -4289,7 +4289,7 @@ fn an_input_press_to_focus_scrolls_clear_before_the_press_and_focus_wait() {
 }
 
 #[test]
-fn an_input_press_to_focus_uses_its_touch_overlay_after_scrolling() {
+fn an_input_press_to_focus_uses_its_touch_overlay_without_scrolling() {
     let _strict_env_lock = STRICT_ENV_LOCK.lock().unwrap();
     GATE_SCROLLED.with(|scrolled| scrolled.set(false));
     GATE_SCROLL_MOVES.with(|moves| moves.set(true));
@@ -4330,13 +4330,8 @@ fn an_input_press_to_focus_uses_its_touch_overlay_after_scrolling() {
 
     agent.type_node(4, "123").unwrap();
 
-    assert!(GATE_SCROLLED.with(std::cell::Cell::get));
-    let mut target_after_scroll = target;
-    target_after_scroll.origin.y = Points(target_after_scroll.origin.y.0 - 20.0);
-    assert_eq!(
-        *pressed_at.lock().unwrap(),
-        vec![target_after_scroll.center()]
-    );
+    assert!(!GATE_SCROLLED.with(std::cell::Cell::get));
+    assert_eq!(*pressed_at.lock().unwrap(), vec![target.center()]);
     assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 1);
     assert_eq!(typed.load(std::sync::atomic::Ordering::Relaxed), 1);
     assert_eq!(GATE_FOCUSED.with(std::cell::Cell::get), Some(4));
