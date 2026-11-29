@@ -281,6 +281,9 @@ thread_local! {
     /// moves out from over the target).
     static GATE_SCROLLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static GATE_HIT_AFTER_SCROLL: std::cell::Cell<Option<NodeId>> = const { std::cell::Cell::new(None) };
+    /// What a hit at the window's vertical middle answers in a test whose
+    /// fixed hit is an overlay there (the scroll gesture's safe landing).
+    static GATE_HIT_AT_SCROLL_MIDDLE: std::cell::Cell<Option<NodeId>> = const { std::cell::Cell::new(None) };
     /// Whether this test's scroll gesture moves the scrolled content (a
     /// cover at the end of a scroll view can stay over the target even
     /// after the gesture).
@@ -311,6 +314,11 @@ impl GateNative {
                 })
                 .map(|(id, _)| *id)
                 .max());
+        }
+        if (at.y.0 - self.viewport.height.0 / 2.0).abs() < 1.0
+            && let Some(hit) = GATE_HIT_AT_SCROLL_MIDDLE.with(std::cell::Cell::get)
+        {
+            return Ok(Some(hit));
         }
         if GATE_SCROLLED.with(std::cell::Cell::get)
             && let Some(hit) = GATE_HIT_AFTER_SCROLL.with(std::cell::Cell::get)
@@ -3510,25 +3518,48 @@ fn overlay_agent_with(
     Arc<Mutex<Vec<Point<Points>>>>,
     Arc<std::sync::atomic::AtomicUsize>,
 ) {
+    overlay_agent_shaped(hit, focus_on_press, pressable, false, true, false, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn overlay_agent_shaped(
+    hit: NodeId,
+    focus_on_press: Option<NodeId>,
+    pressable: bool,
+    parent_touch: bool,
+    overlay_touch: bool,
+    overlay_modal: bool,
+    overlay_bounds: Option<Bounds<Points>>,
+) -> (
+    Agent,
+    Arc<Mutex<Vec<Point<Points>>>>,
+    Arc<std::sync::atomic::AtomicUsize>,
+) {
     GATE_KEYBOARD.with(|frame| frame.set(None));
     GATE_FOCUSED.with(|id| id.set(None));
     GATE_FOCUS_ON_PRESS.with(|id| id.set(focus_on_press));
     let field = Bounds::new(point(px(10.0), px(10.0)), size(px(60.0), px(20.0)));
+    let overlay_bounds = overlay_bounds.unwrap_or(field);
     let pressed_at = Arc::new(Mutex::new(Vec::new()));
     let typed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let mut input = semantic_node(3, Some(2), false, SemanticTarget::View);
     input.input = true;
+    let mut parent = semantic_node(2, Some(1), false, SemanticTarget::View);
+    parent.touch = parent_touch;
+    let mut overlay = semantic_node(4, Some(2), pressable, SemanticTarget::View);
+    overlay.touch = overlay_touch;
+    overlay.modal = overlay_modal;
     let agent = Agent::requiring_native_hit_test(
         target_scene(vec![
             semantic_node(1, None, false, SemanticTarget::View),
-            semantic_node(2, Some(1), false, SemanticTarget::View),
+            parent,
             input,
-            semantic_node(4, Some(2), pressable, SemanticTarget::View),
+            overlay,
             semantic_node(5, Some(1), false, SemanticTarget::View),
         ]),
         Box::new(GateNative {
             windows: None,
-            bounds: [(2, field), (3, field), (4, field), (5, field)].into(),
+            bounds: [(2, field), (3, field), (4, overlay_bounds), (5, field)].into(),
             text_bounds: Default::default(),
             hit: Ok(Some(hit)),
             hits: Arc::new(Mutex::new(Vec::new())),
@@ -3573,7 +3604,11 @@ fn a_modal_input_under_its_own_overlay_ignores_the_logical_host_clip() {
             host,
             modal,
             input,
-            semantic_node(4, Some(2), false, SemanticTarget::View),
+            {
+                let mut overlay = semantic_node(4, Some(2), false, SemanticTarget::View);
+                overlay.touch = true;
+                overlay
+            },
             semantic_node(5, Some(1), false, SemanticTarget::View),
         ]),
         Box::new(GateNative {
@@ -3605,6 +3640,31 @@ fn a_modal_input_under_its_own_overlay_ignores_the_logical_host_clip() {
 }
 
 #[test]
+fn a_cover_relies_on_its_own_touch_not_an_ancestors() {
+    let (agent, pressed_at, typed) =
+        overlay_agent_shaped(4, Some(3), false, true, false, false, None);
+    let error = agent.type_node(3, "1").unwrap_err();
+    assert!(error.starts_with("occluded_by: 4"), "{error}");
+    assert!(pressed_at.lock().unwrap().is_empty());
+    assert_eq!(typed.load(std::sync::atomic::Ordering::Relaxed), 0);
+    GATE_FOCUS_ON_PRESS.with(|id| id.set(None));
+    GATE_FOCUSED.with(|id| id.set(None));
+}
+
+#[test]
+fn a_larger_touch_modal_scrim_is_not_the_inputs_overlay() {
+    let scrim = Bounds::new(point(px(0.0), px(0.0)), size(px(100.0), px(100.0)));
+    let (agent, pressed_at, typed) =
+        overlay_agent_shaped(4, Some(3), false, false, true, true, Some(scrim));
+    let error = agent.type_node(3, "1").unwrap_err();
+    assert!(error.starts_with("occluded_by: 4"), "{error}");
+    assert!(pressed_at.lock().unwrap().is_empty());
+    assert_eq!(typed.load(std::sync::atomic::Ordering::Relaxed), 0);
+    GATE_FOCUS_ON_PRESS.with(|id| id.set(None));
+    GATE_FOCUSED.with(|id| id.set(None));
+}
+
+#[test]
 fn an_input_under_another_view_is_not_pressed() {
     let (agent, pressed_at, typed) = overlay_agent(5, Some(3));
     let error = agent.type_node(3, "1").unwrap_err();
@@ -3612,6 +3672,19 @@ fn an_input_under_another_view_is_not_pressed() {
     assert!(pressed_at.lock().unwrap().is_empty());
     assert_eq!(typed.load(std::sync::atomic::Ordering::Relaxed), 0);
     GATE_FOCUS_ON_PRESS.with(|id| id.set(None));
+}
+
+#[test]
+fn a_key_to_an_input_under_its_touch_overlay_waits_for_focus() {
+    let (agent, _, _) = overlay_agent(4, Some(3));
+    let error = agent.key_node(3, "enter").unwrap_err();
+    assert_eq!(
+        error,
+        "this platform's test agent presses no hardware keys: run the test headless"
+    );
+    assert_eq!(GATE_FOCUSED.with(std::cell::Cell::get), Some(3));
+    GATE_FOCUS_ON_PRESS.with(|id| id.set(None));
+    GATE_FOCUSED.with(|id| id.set(None));
 }
 
 #[test]
@@ -4275,6 +4348,61 @@ fn an_input_press_to_focus_scrolls_clear_before_the_press_and_focus_wait() {
     assert_eq!(typed.load(std::sync::atomic::Ordering::Relaxed), 1);
     assert_eq!(GATE_FOCUSED.with(std::cell::Cell::get), Some(2));
     GATE_HIT_AFTER_SCROLL.with(|hit| hit.set(None));
+    GATE_FOCUSED.with(|focused| focused.set(None));
+    GATE_SCROLL_MOVES.with(|moves| moves.set(false));
+    GATE_SCROLLED.with(|scrolled| scrolled.set(false));
+}
+
+#[test]
+fn an_input_press_to_focus_uses_its_touch_overlay_without_scrolling() {
+    let _strict_env_lock = STRICT_ENV_LOCK.lock().unwrap();
+    GATE_SCROLLED.with(|scrolled| scrolled.set(false));
+    GATE_SCROLL_MOVES.with(|moves| moves.set(true));
+    GATE_HIT_AFTER_SCROLL.with(|hit| hit.set(Some(2)));
+    GATE_HIT_AT_SCROLL_MIDDLE.with(|hit| hit.set(Some(5)));
+    GATE_FOCUSED.with(|focused| focused.set(None));
+    GATE_FOCUS_ON_PRESS.with(|focus| focus.set(Some(4)));
+    let target = Bounds::new(point(px(10.0), px(70.0)), size(px(80.0), px(20.0)));
+    let full = Bounds::new(point(px(0.0), px(0.0)), size(px(100.0), px(100.0)));
+    let mut overlay = semantic_node(2, Some(5), false, SemanticTarget::View);
+    overlay.touch = true;
+    let mut input = semantic_node(4, Some(2), false, SemanticTarget::View);
+    input.input = true;
+    let nodes = vec![
+        semantic_node(1, None, false, SemanticTarget::View),
+        semantic_node(5, Some(1), false, SemanticTarget::View),
+        overlay,
+        input,
+    ];
+    let typed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let presses = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let pressed_at = Arc::new(Mutex::new(Vec::new()));
+    let agent = Agent::requiring_native_hit_test(
+        scrolling_scene(nodes),
+        Box::new(GateNative {
+            windows: None,
+            bounds: [(2, target), (4, target), (5, full)].into(),
+            text_bounds: Default::default(),
+            hit: Ok(Some(2)),
+            hits: Arc::new(Mutex::new(Vec::new())),
+            presses: presses.clone(),
+            pressed_at: pressed_at.clone(),
+            long_presses: Arc::new(Mutex::new(Vec::new())),
+            typed: typed.clone(),
+            viewport: size(px(100.0), px(100.0)),
+        }),
+    );
+
+    agent.type_node(4, "123").unwrap();
+
+    assert!(!GATE_SCROLLED.with(std::cell::Cell::get));
+    assert_eq!(*pressed_at.lock().unwrap(), vec![target.center()]);
+    assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 1);
+    assert_eq!(typed.load(std::sync::atomic::Ordering::Relaxed), 1);
+    assert_eq!(GATE_FOCUSED.with(std::cell::Cell::get), Some(4));
+    GATE_FOCUS_ON_PRESS.with(|focus| focus.set(None));
+    GATE_HIT_AFTER_SCROLL.with(|hit| hit.set(None));
+    GATE_HIT_AT_SCROLL_MIDDLE.with(|hit| hit.set(None));
     GATE_FOCUSED.with(|focused| focused.set(None));
     GATE_SCROLL_MOVES.with(|moves| moves.set(false));
     GATE_SCROLLED.with(|scrolled| scrolled.set(false));
