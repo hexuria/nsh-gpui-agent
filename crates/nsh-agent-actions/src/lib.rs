@@ -1421,10 +1421,7 @@ impl Agent {
             }
             Err(error) => error,
         };
-        let Some(hit) = error
-            .strip_prefix("occluded_by: ")
-            .and_then(|rest| rest.parse::<NodeId>().ok())
-        else {
+        let Some(hit) = occluder_of(&error) else {
             return Err(error);
         };
         let Some(component) = node.parent else {
