@@ -562,9 +562,7 @@ fn input_target_node(
     }
     let descendants: Vec<&SemanticNode> = nodes
         .iter()
-        .filter(|candidate| {
-            candidate.input && candidate.parent == Some(requested)
-        })
+        .filter(|candidate| candidate.input && candidate.parent == Some(requested))
         .collect();
     if descendants.is_empty() {
         return Err(format!("node {requested} is not a text input"));
