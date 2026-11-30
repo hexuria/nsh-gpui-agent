@@ -1313,9 +1313,19 @@ impl Agent {
 
     /// Pastes `text` into input node `id`, focusing it first when needed.
     pub fn paste_node(&self, id: NodeId, text: &str) -> Result<(), String> {
+        self.settled()?;
         let nodes = self.scene.semantic_tree()?;
-        let (id, _) = self.resolved_input_target(&nodes, id)?;
-        self.paste(&format!("view:{id}"), &nsh_core::PasteEvent::new(text))
+        let (id, node) = self.resolved_input_target(&nodes, id)?;
+        if !node.enabled {
+            return Err(format!("node {id} is disabled"));
+        }
+        // As the user pastes into the field they are in: a press first
+        // would move its caret, collapsing a selection the paste replaces.
+        if self.native.focused() != Some(id) {
+            self.press_and_await_focus(id, node)?;
+        }
+        self.native.paste(&nsh_core::PasteEvent::new(text))?;
+        self.settled()
     }
 
     /// The system's back gesture or button, on platforms that have one.
@@ -1561,7 +1571,12 @@ impl Agent {
             .iter()
             .flat_map(|node| node.hidden_press_owners.iter().copied())
             .collect();
-        if hidden_press_owners.contains_key(&hit) {
+        if hidden_press_owners.contains_key(&hit)
+            || nodes
+                .iter()
+                .flat_map(|node| node.hidden_hold_owners.iter().copied())
+                .any(|(hidden, _)| hidden == hit)
+        {
             return false;
         }
         let Some(hit_node) = by_id.get(&hit).copied().or_else(|| {
@@ -1635,10 +1650,17 @@ impl Agent {
         }
         self.settled()?;
         let nodes = self.scene.semantic_tree()?;
-        let node = nodes
+        let mut node = nodes
             .iter()
             .find(|node| node.id == id)
             .ok_or_else(|| format!("node {id} is offscreen or unavailable"))?;
+        let mut id = id;
+        if !node.input
+            && let Ok((resolved, input)) = self.resolved_input_target(&nodes, id)
+        {
+            id = resolved;
+            node = input;
+        }
         if !node.enabled {
             return Err(format!("node {id} is disabled"));
         }
