@@ -3584,6 +3584,28 @@ fn an_input_under_its_own_overlay_is_focused_through_the_overlay() {
 }
 
 #[test]
+fn a_press_on_an_input_under_its_touch_overlay_passes_through() {
+    let (agent, pressed_at, _) = overlay_agent(4, Some(3));
+    agent.press_node(3).unwrap();
+    assert_eq!(*pressed_at.lock().unwrap(), vec![point(px(40.0), px(20.0))]);
+    assert_eq!(GATE_FOCUSED.with(std::cell::Cell::get), Some(3));
+    GATE_FOCUS_ON_PRESS.with(|id| id.set(None));
+    GATE_FOCUSED.with(|id| id.set(None));
+}
+
+#[test]
+fn a_press_within_an_input_under_its_touch_overlay_passes_through() {
+    let (agent, pressed_at, _) = overlay_agent(4, Some(3));
+    agent
+        .press_node_within(3, point(px(30.0), px(10.0)))
+        .unwrap();
+    assert_eq!(*pressed_at.lock().unwrap(), vec![point(px(40.0), px(20.0))]);
+    assert_eq!(GATE_FOCUSED.with(std::cell::Cell::get), Some(3));
+    GATE_FOCUS_ON_PRESS.with(|id| id.set(None));
+    GATE_FOCUSED.with(|id| id.set(None));
+}
+
+#[test]
 fn a_modal_input_under_its_own_overlay_ignores_the_logical_host_clip() {
     GATE_KEYBOARD.with(|frame| frame.set(None));
     GATE_FOCUSED.with(|id| id.set(None));
