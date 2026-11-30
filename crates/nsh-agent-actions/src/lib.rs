@@ -1160,7 +1160,7 @@ impl Agent {
             selected,
             &selector,
             Some(owner),
-            false,
+            target.input,
         )?;
         self.native.press(at);
         self.settled()?;
@@ -2746,6 +2746,15 @@ impl Agent {
         let deadline = Instant::now() + Duration::from_millis(100);
         loop {
             match self.native.hit_at(at) {
+                Ok(Some(hit))
+                    if allow_input_overlay
+                        && target.input
+                        && target.parent.is_some_and(|component| {
+                            self.overlay_passes(&nodes, hit, target.id, component, at)
+                        }) =>
+                {
+                    return Ok(at);
+                }
                 Ok(Some(hit))
                     if press_owner.is_some()
                         && let Some(receiver) = self.hidden_owner_at(
