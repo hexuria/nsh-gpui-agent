@@ -16,9 +16,3 @@ pub(crate) fn disabled(selector: impl std::fmt::Display, what: &str) -> String {
         format!("`{selector}` is disabled")
     }
 }
-
-/// The view `selector` names is under `cover`, which a press there
-/// reaches instead.
-pub(crate) fn covered(selector: impl std::fmt::Display, cover: &str) -> String {
-    format!("`{selector}` is covered: a press there reaches {cover}")
-}

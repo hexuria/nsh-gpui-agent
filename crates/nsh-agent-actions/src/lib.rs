@@ -545,6 +545,47 @@ fn point_within(
     ))
 }
 
+/// Resolve the input a type/set-value op writes to. A direct input wins;
+/// otherwise a composite target may contain exactly one enabled input
+/// descendant (NSH's OtpInput-shaped generated inner field). Hidden subtrees
+/// are absent from the semantic tree, so they cannot be selected here.
+fn input_target_node(
+    nodes: &[SemanticNode],
+    requested: NodeId,
+) -> Result<(NodeId, &SemanticNode), String> {
+    let node = nodes
+        .iter()
+        .find(|node| node.id == requested)
+        .ok_or_else(|| format!("node {requested} is offscreen or unavailable"))?;
+    if node.input {
+        return Ok((requested, node));
+    }
+    let descendants: Vec<&SemanticNode> = nodes
+        .iter()
+        .filter(|candidate| candidate.input && candidate.parent == Some(requested))
+        .collect();
+    if descendants.is_empty() {
+        return Err(format!("node {requested} is not a text input"));
+    }
+    let enabled: Vec<&SemanticNode> = descendants
+        .iter()
+        .copied()
+        .filter(|candidate| candidate.enabled)
+        .collect();
+    if enabled.is_empty() {
+        return Err(format!(
+            "node {requested} has no enabled text input descendant"
+        ));
+    }
+    if enabled.len() > 1 {
+        return Err(format!(
+            "node {requested} has multiple text input descendants; target the input itself"
+        ));
+    }
+    let input = enabled[0];
+    Ok((input.id, input))
+}
+
 /// What a press on `target` goes to: itself when it is an input or
 /// pressable, else its nearest pressable ancestor (`None`: nothing takes it).
 /// The walk ends at a modal's root: a modal is a layer of its own, so a
@@ -1270,7 +1311,19 @@ impl Agent {
 
     /// Pastes `text` into input node `id`, focusing it first when needed.
     pub fn paste_node(&self, id: NodeId, text: &str) -> Result<(), String> {
-        self.paste(&format!("view:{id}"), &nsh_core::PasteEvent::new(text))
+        self.settled()?;
+        let nodes = self.scene.semantic_tree()?;
+        let (id, node) = self.resolved_input_target(&nodes, id)?;
+        if !node.enabled {
+            return Err(format!("node {id} is disabled"));
+        }
+        // As the user pastes into the field they are in: a press first
+        // would move its caret, collapsing a selection the paste replaces.
+        if self.native.focused() != Some(id) {
+            self.press_and_await_focus(id, node)?;
+        }
+        self.native.paste(&nsh_core::PasteEvent::new(text))?;
+        self.settled()
     }
 
     /// The system's back gesture or button, on platforms that have one.
@@ -1356,18 +1409,33 @@ impl Agent {
         }
     }
 
+    /// Resolve a direct input or the single input inside an OTP-shaped composite.
+    fn resolved_input_target<'a>(
+        &self,
+        nodes: &'a [SemanticNode],
+        requested: NodeId,
+    ) -> Result<(NodeId, &'a SemanticNode), String> {
+        let (input, node) = input_target_node(nodes, requested)?;
+        if input != requested {
+            let composite = self.native.bounds(requested);
+            let field = self.native.bounds(input);
+            if !composite
+                .zip(field)
+                .is_some_and(|(composite, field)| covers(field, composite))
+            {
+                return Err(format!(
+                    "node {requested} is a composite whose input does not cover it"
+                ));
+            }
+        }
+        Ok((input, node))
+    }
+
     /// Types `text` into input `id`, focusing it first when needed, and waits for the resulting state.
     pub fn type_node(&self, id: NodeId, text: &str) -> Result<(), String> {
         self.settled()?;
-        let node = self
-            .scene
-            .semantic_tree()?
-            .into_iter()
-            .find(|node| node.id == id)
-            .ok_or_else(|| format!("node {id} is offscreen or unavailable"))?;
-        if !node.input {
-            return Err(format!("node {id} is not a text input"));
-        }
+        let nodes = self.scene.semantic_tree()?;
+        let (id, node) = self.resolved_input_target(&nodes, id)?;
         if !node.enabled {
             return Err(format!("node {id} is disabled"));
         }
@@ -1375,7 +1443,7 @@ impl Agent {
         // under the software keyboard (a person types into it there too):
         // only a press to focus it needs a point that is clear.
         if self.native.focused() != Some(id) {
-            self.press_and_await_focus(id, &node)?;
+            self.press_and_await_focus(id, node)?;
         }
         self.native.type_text(text);
         self.settled()
@@ -1501,10 +1569,19 @@ impl Agent {
             .iter()
             .flat_map(|node| node.hidden_press_owners.iter().copied())
             .collect();
-        if hidden_press_owners.contains_key(&hit) {
+        if hidden_press_owners.contains_key(&hit)
+            || nodes
+                .iter()
+                .flat_map(|node| node.hidden_hold_owners.iter().copied())
+                .any(|(hidden, _)| hidden == hit)
+        {
             return false;
         }
-        let Some(hit_node) = by_id.get(&hit) else {
+        let Some(hit_node) = by_id.get(&hit).copied().or_else(|| {
+            nodes
+                .iter()
+                .find(|node| node.hidden_descendants.contains(&hit))
+        }) else {
             return false;
         };
         if !hit_node.touch || hit_node.modal {
@@ -1512,7 +1589,7 @@ impl Agent {
         }
         let matching_bounds = self
             .native
-            .bounds(hit)
+            .bounds(hit_node.id)
             .zip(self.native.bounds(id))
             .is_some_and(|(hit, input)| covers(hit, input));
         if !matching_bounds {
@@ -1544,20 +1621,13 @@ impl Agent {
     /// Replaces the value of input `id`.
     pub fn set_value_node(&self, id: NodeId, value: &str) -> Result<(), String> {
         self.settled()?;
-        let node = self
-            .scene
-            .semantic_tree()?
-            .into_iter()
-            .find(|node| node.id == id)
-            .ok_or_else(|| format!("node {id} is offscreen or unavailable"))?;
-        if !node.input {
-            return Err(format!("node {id} is not a text input"));
-        }
+        let nodes = self.scene.semantic_tree()?;
+        let (id, node) = self.resolved_input_target(&nodes, id)?;
         if !node.enabled {
             return Err(format!("node {id} is disabled"));
         }
         if self.native.focused() != Some(id) {
-            self.press_and_await_focus(id, &node)?;
+            self.press_and_await_focus(id, node)?;
         }
         self.native.key(Key::SelectAll);
         self.native.key(Key::Backspace);
@@ -1578,10 +1648,17 @@ impl Agent {
         }
         self.settled()?;
         let nodes = self.scene.semantic_tree()?;
-        let node = nodes
+        let mut node = nodes
             .iter()
             .find(|node| node.id == id)
             .ok_or_else(|| format!("node {id} is offscreen or unavailable"))?;
+        let mut id = id;
+        if !node.input
+            && let Ok((resolved, input)) = self.resolved_input_target(&nodes, id)
+        {
+            id = resolved;
+            node = input;
+        }
         if !node.enabled {
             return Err(format!("node {id} is disabled"));
         }
@@ -3336,30 +3413,6 @@ impl Agent {
                 .move_clock(nsh_dev::protocol::ClockChange::RunFor { ms })
         });
         moved.and_then(|()| self.settled())
-    }
-
-    /// Focuses the input `selector` names by pressing it.
-    fn focus(&self, selector: &str) -> Result<(), String> {
-        let (id, at) = self.find(selector, "input", PickTarget::Input)?;
-        self.native.press(at);
-        self.settled()?;
-        if let Some(focused) = self.native.focused()
-            && focused != id
-        {
-            return Err(failure::covered(selector, &format!("`view:{focused}`")));
-        }
-        Ok(())
-    }
-
-    fn paste(&self, selector: &str, content: &nsh_core::PasteEvent) -> Result<(), String> {
-        // As the user pastes into the field they are in: a press first
-        // would move its caret, collapsing a selection the paste replaces.
-        let (id, _) = self.find(selector, "input", PickTarget::Input)?;
-        if self.native.focused() != Some(id) {
-            self.focus(selector)?;
-        }
-        self.native.paste(content)?;
-        self.settled()
     }
 
     /// Waits until the app is quiet ([`QUIET`], no native animation that
