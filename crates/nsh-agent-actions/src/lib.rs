@@ -545,6 +545,52 @@ fn point_within(
     ))
 }
 
+/// Resolve the input a type/set-value op writes to. A direct input wins;
+/// otherwise a composite target may contain exactly one enabled input
+/// descendant (NSH's OtpInput-shaped generated inner field). Hidden subtrees
+/// are absent from the semantic tree, so they cannot be selected here.
+fn input_target_node(
+    nodes: &[SemanticNode],
+    requested: NodeId,
+) -> Result<(NodeId, &SemanticNode), String> {
+    let node = nodes
+        .iter()
+        .find(|node| node.id == requested)
+        .ok_or_else(|| format!("node {requested} is offscreen or unavailable"))?;
+    if node.input {
+        return Ok((requested, node));
+    }
+    let parents = mounted_parents(nodes);
+    let descendants: Vec<&SemanticNode> = nodes
+        .iter()
+        .filter(|candidate| {
+            candidate.input
+                && candidate.id != requested
+                && is_descendant_or_same(candidate.id, requested, &parents)
+        })
+        .collect();
+    if descendants.is_empty() {
+        return Err(format!("node {requested} is not a text input"));
+    }
+    let enabled: Vec<&SemanticNode> = descendants
+        .iter()
+        .copied()
+        .filter(|candidate| candidate.enabled)
+        .collect();
+    if enabled.is_empty() {
+        return Err(format!(
+            "node {requested} has no enabled text input descendant"
+        ));
+    }
+    if enabled.len() > 1 {
+        return Err(format!(
+            "node {requested} has multiple text input descendants; target the input itself"
+        ));
+    }
+    let input = enabled[0];
+    Ok((input.id, input))
+}
+
 /// What a press on `target` goes to: itself when it is an input or
 /// pressable, else its nearest pressable ancestor (`None`: nothing takes it).
 /// The walk ends at a modal's root: a modal is a layer of its own, so a
@@ -1359,15 +1405,8 @@ impl Agent {
     /// Types `text` into input `id`, focusing it first when needed, and waits for the resulting state.
     pub fn type_node(&self, id: NodeId, text: &str) -> Result<(), String> {
         self.settled()?;
-        let node = self
-            .scene
-            .semantic_tree()?
-            .into_iter()
-            .find(|node| node.id == id)
-            .ok_or_else(|| format!("node {id} is offscreen or unavailable"))?;
-        if !node.input {
-            return Err(format!("node {id} is not a text input"));
-        }
+        let nodes = self.scene.semantic_tree()?;
+        let (id, node) = input_target_node(&nodes, id)?;
         if !node.enabled {
             return Err(format!("node {id} is disabled"));
         }
@@ -1375,7 +1414,7 @@ impl Agent {
         // under the software keyboard (a person types into it there too):
         // only a press to focus it needs a point that is clear.
         if self.native.focused() != Some(id) {
-            self.press_and_await_focus(id, &node)?;
+            self.press_and_await_focus(id, node)?;
         }
         self.native.type_text(text);
         self.settled()
@@ -1544,20 +1583,13 @@ impl Agent {
     /// Replaces the value of input `id`.
     pub fn set_value_node(&self, id: NodeId, value: &str) -> Result<(), String> {
         self.settled()?;
-        let node = self
-            .scene
-            .semantic_tree()?
-            .into_iter()
-            .find(|node| node.id == id)
-            .ok_or_else(|| format!("node {id} is offscreen or unavailable"))?;
-        if !node.input {
-            return Err(format!("node {id} is not a text input"));
-        }
+        let nodes = self.scene.semantic_tree()?;
+        let (id, node) = input_target_node(&nodes, id)?;
         if !node.enabled {
             return Err(format!("node {id} is disabled"));
         }
         if self.native.focused() != Some(id) {
-            self.press_and_await_focus(id, &node)?;
+            self.press_and_await_focus(id, node)?;
         }
         self.native.key(Key::SelectAll);
         self.native.key(Key::Backspace);

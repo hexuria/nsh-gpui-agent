@@ -3574,6 +3574,42 @@ fn overlay_agent_shaped(
 }
 
 #[test]
+fn a_composite_input_wrapper_types_into_its_single_input_descendant() {
+    let (agent, pressed_at, typed) = overlay_agent(4, Some(3));
+    agent.type_node(2, "123456").unwrap();
+    assert_eq!(*pressed_at.lock().unwrap(), vec![point(px(40.0), px(20.0))]);
+    assert_eq!(typed.load(std::sync::atomic::Ordering::Relaxed), 1);
+    GATE_FOCUS_ON_PRESS.with(|id| id.set(None));
+    GATE_FOCUSED.with(|id| id.set(None));
+}
+
+#[test]
+fn composite_input_fallback_refuses_disabled_and_ambiguous_descendants() {
+    let wrapper = semantic_node(2, Some(1), false, SemanticTarget::View);
+    let mut first = semantic_node(3, Some(2), false, SemanticTarget::View);
+    first.input = true;
+    let mut second = semantic_node(4, Some(2), false, SemanticTarget::View);
+    second.input = true;
+    let nodes = vec![
+        semantic_node(1, None, false, SemanticTarget::View),
+        wrapper,
+        first,
+        second,
+    ];
+    let error = input_target_node(&nodes, 2).unwrap_err();
+    assert!(error.contains("multiple text input descendants"), "{error}");
+
+    let mut nodes = nodes;
+    nodes[2].enabled = false;
+    nodes[3].enabled = false;
+    let error = input_target_node(&nodes, 2).unwrap_err();
+    assert!(
+        error.contains("no enabled text input descendant"),
+        "{error}"
+    );
+}
+
+#[test]
 fn an_input_under_its_own_overlay_is_focused_through_the_overlay() {
     let (agent, pressed_at, typed) = overlay_agent(4, Some(3));
     agent.type_node(3, "123456").unwrap();
