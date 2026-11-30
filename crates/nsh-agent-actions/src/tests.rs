@@ -3584,6 +3584,46 @@ fn a_composite_input_wrapper_types_into_its_single_input_descendant() {
 }
 
 #[test]
+fn a_composite_wrapper_types_through_a_hidden_touch_cell() {
+    GATE_KEYBOARD.with(|frame| frame.set(None));
+    GATE_FOCUSED.with(|id| id.set(None));
+    GATE_FOCUS_ON_PRESS.with(|id| id.set(Some(3)));
+    let field = Bounds::new(point(px(10.0), px(10.0)), size(px(60.0), px(20.0)));
+    let pressed_at = Arc::new(Mutex::new(Vec::new()));
+    let typed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mut input = semantic_node(3, Some(2), false, SemanticTarget::View);
+    input.input = true;
+    let mut wrapper = semantic_node(2, Some(1), false, SemanticTarget::View);
+    wrapper.touch = true;
+    wrapper.hidden_descendants.push(99);
+    let agent = Agent::requiring_native_hit_test(
+        target_scene(vec![
+            semantic_node(1, None, false, SemanticTarget::View),
+            wrapper,
+            input,
+        ]),
+        Box::new(GateNative {
+            windows: None,
+            bounds: [(2, field), (3, field)].into(),
+            text_bounds: Default::default(),
+            hit: Ok(Some(99)),
+            hits: Arc::new(Mutex::new(Vec::new())),
+            presses: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            pressed_at: pressed_at.clone(),
+            long_presses: Arc::new(Mutex::new(Vec::new())),
+            typed: typed.clone(),
+            viewport: size(px(100.0), px(100.0)),
+        }),
+    );
+
+    agent.type_node(2, "123456").unwrap();
+    assert_eq!(*pressed_at.lock().unwrap(), vec![point(px(40.0), px(20.0))]);
+    assert_eq!(typed.load(std::sync::atomic::Ordering::Relaxed), 1);
+    GATE_FOCUS_ON_PRESS.with(|id| id.set(None));
+    GATE_FOCUSED.with(|id| id.set(None));
+}
+
+#[test]
 fn composite_input_fallback_refuses_disabled_and_ambiguous_descendants() {
     let wrapper = semantic_node(2, Some(1), false, SemanticTarget::View);
     let mut first = semantic_node(3, Some(2), false, SemanticTarget::View);
@@ -3607,6 +3647,9 @@ fn composite_input_fallback_refuses_disabled_and_ambiguous_descendants() {
         error.contains("no enabled text input descendant"),
         "{error}"
     );
+
+    let error = input_target_node(&nodes, 1).unwrap_err();
+    assert!(error.contains("is not a text input"), "{error}");
 }
 
 #[test]

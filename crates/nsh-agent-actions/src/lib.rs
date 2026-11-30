@@ -560,13 +560,10 @@ fn input_target_node(
     if node.input {
         return Ok((requested, node));
     }
-    let parents = mounted_parents(nodes);
     let descendants: Vec<&SemanticNode> = nodes
         .iter()
         .filter(|candidate| {
-            candidate.input
-                && candidate.id != requested
-                && is_descendant_or_same(candidate.id, requested, &parents)
+            candidate.input && candidate.parent == Some(requested)
         })
         .collect();
     if descendants.is_empty() {
@@ -1316,6 +1313,8 @@ impl Agent {
 
     /// Pastes `text` into input node `id`, focusing it first when needed.
     pub fn paste_node(&self, id: NodeId, text: &str) -> Result<(), String> {
+        let nodes = self.scene.semantic_tree()?;
+        let (id, _) = self.resolved_input_target(&nodes, id)?;
         self.paste(&format!("view:{id}"), &nsh_core::PasteEvent::new(text))
     }
 
@@ -1402,11 +1401,33 @@ impl Agent {
         }
     }
 
+    /// Resolve a direct input or the single input inside an OTP-shaped composite.
+    fn resolved_input_target<'a>(
+        &self,
+        nodes: &'a [SemanticNode],
+        requested: NodeId,
+    ) -> Result<(NodeId, &'a SemanticNode), String> {
+        let (input, node) = input_target_node(nodes, requested)?;
+        if input != requested {
+            let composite = self.native.bounds(requested);
+            let field = self.native.bounds(input);
+            if !composite
+                .zip(field)
+                .is_some_and(|(composite, field)| covers(field, composite))
+            {
+                return Err(format!(
+                    "node {requested} is a composite whose input does not cover it"
+                ));
+            }
+        }
+        Ok((input, node))
+    }
+
     /// Types `text` into input `id`, focusing it first when needed, and waits for the resulting state.
     pub fn type_node(&self, id: NodeId, text: &str) -> Result<(), String> {
         self.settled()?;
         let nodes = self.scene.semantic_tree()?;
-        let (id, node) = input_target_node(&nodes, id)?;
+        let (id, node) = self.resolved_input_target(&nodes, id)?;
         if !node.enabled {
             return Err(format!("node {id} is disabled"));
         }
@@ -1543,7 +1564,11 @@ impl Agent {
         if hidden_press_owners.contains_key(&hit) {
             return false;
         }
-        let Some(hit_node) = by_id.get(&hit) else {
+        let Some(hit_node) = by_id.get(&hit).copied().or_else(|| {
+            nodes
+                .iter()
+                .find(|node| node.hidden_descendants.contains(&hit))
+        }) else {
             return false;
         };
         if !hit_node.touch || hit_node.modal {
@@ -1551,7 +1576,7 @@ impl Agent {
         }
         let matching_bounds = self
             .native
-            .bounds(hit)
+            .bounds(hit_node.id)
             .zip(self.native.bounds(id))
             .is_some_and(|(hit, input)| covers(hit, input));
         if !matching_bounds {
@@ -1584,7 +1609,7 @@ impl Agent {
     pub fn set_value_node(&self, id: NodeId, value: &str) -> Result<(), String> {
         self.settled()?;
         let nodes = self.scene.semantic_tree()?;
-        let (id, node) = input_target_node(&nodes, id)?;
+        let (id, node) = self.resolved_input_target(&nodes, id)?;
         if !node.enabled {
             return Err(format!("node {id} is disabled"));
         }
