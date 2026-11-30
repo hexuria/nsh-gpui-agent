@@ -509,6 +509,9 @@ mod transport {
         let deadline = Instant::now() + START;
         let hello = json!({ "id": 0, "method": "Browser.getVersion" }).to_string();
         if let Err(e) = transport.send(hello) {
+            if e.kind() == io::ErrorKind::BrokenPipe {
+                wait_for_exit(&mut child);
+            }
             let why = format!("cannot connect to {}: {e}", exe.display());
             return Err(not_started(&mut child, exe, &output, why));
         }
@@ -532,14 +535,18 @@ mod transport {
                 Received::Gone(e) => {
                     // A browser closes its pipes as it exits: a moment for
                     // it to have exited.
-                    let exits = Instant::now() + Duration::from_secs(1);
-                    while matches!(child.try_wait(), Ok(None)) && Instant::now() < exits {
-                        std::thread::sleep(Duration::from_millis(20));
-                    }
+                    wait_for_exit(&mut child);
                     let why = format!("cannot connect to {}: {e}", exe.display());
                     return Err(not_started(&mut child, exe, &output, why));
                 }
             }
+        }
+    }
+
+    fn wait_for_exit(child: &mut Child) {
+        let exits = Instant::now() + Duration::from_secs(1);
+        while matches!(child.try_wait(), Ok(None)) && Instant::now() < exits {
+            std::thread::sleep(Duration::from_millis(20));
         }
     }
 
@@ -735,9 +742,8 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn failed_launch_fixture(name: &str, body: &str) -> (String, bool) {
-        let (root, exe, profile) =
-            fake_browser(&format!("failed-{name}"), &format!("#!/bin/sh\n{body}"));
+    fn failed_launch_script(name: &str, script: &str) -> (String, bool) {
+        let (root, exe, profile) = fake_browser(&format!("failed-{name}"), script);
         let error = Browser::launch_in(&exe, false, profile.clone())
             .err()
             .unwrap();
@@ -746,10 +752,15 @@ mod tests {
         (error, profile_removed)
     }
 
+    #[cfg(unix)]
+    fn failed_launch_fixture(name: &str, body: &str) -> (String, bool) {
+        failed_launch_script(name, &format!("#!/bin/sh\n{body}"))
+    }
+
     #[test]
     #[cfg(unix)]
     fn early_exit_removes_the_profile() {
-        let (error, profile_removed) = failed_launch_fixture("exit", "exit 1\n");
+        let (error, profile_removed) = failed_launch_script("exit", "#!/usr/bin/false\n");
         assert!(error.contains("exited"), "{error}");
         assert!(profile_removed);
     }
