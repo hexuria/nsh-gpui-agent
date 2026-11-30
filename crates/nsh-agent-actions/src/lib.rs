@@ -1197,7 +1197,7 @@ impl Agent {
             Some(owner),
             true,
             false,
-            false,
+            target.input,
         )?;
         self.native.press(at);
         self.settled()
