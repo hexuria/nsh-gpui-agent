@@ -3406,30 +3406,6 @@ impl Agent {
         moved.and_then(|()| self.settled())
     }
 
-    /// Focuses the input `selector` names by pressing it.
-    fn focus(&self, selector: &str) -> Result<(), String> {
-        let (id, at) = self.find(selector, "input", PickTarget::Input)?;
-        self.native.press(at);
-        self.settled()?;
-        if let Some(focused) = self.native.focused()
-            && focused != id
-        {
-            return Err(failure::covered(selector, &format!("`view:{focused}`")));
-        }
-        Ok(())
-    }
-
-    fn paste(&self, selector: &str, content: &nsh_core::PasteEvent) -> Result<(), String> {
-        // As the user pastes into the field they are in: a press first
-        // would move its caret, collapsing a selection the paste replaces.
-        let (id, _) = self.find(selector, "input", PickTarget::Input)?;
-        if self.native.focused() != Some(id) {
-            self.focus(selector)?;
-        }
-        self.native.paste(content)?;
-        self.settled()
-    }
-
     /// Waits until the app is quiet ([`QUIET`], no native animation that
     /// ends by itself), [`SETTLE`] at most, then fails if it threw
     /// meanwhile.
