@@ -246,9 +246,16 @@ pub(crate) fn nodes(screen: &impl ScreenData) -> Vec<SemanticNode> {
     let mut at = std::collections::HashMap::new();
     // The last element: in a hidden subtree, the innermost hidden view
     // above that takes presses.
-    let mut stack = vec![(ROOT, None, false, false, None, None)];
-    while let Some((id, parent, inherited_hidden, inherited_disabled, hidden_press, hidden_hold)) =
-        stack.pop()
+    let mut stack = vec![(ROOT, None, false, false, None, None, None)];
+    while let Some((
+        id,
+        parent,
+        inherited_hidden,
+        inherited_disabled,
+        hidden_press,
+        hidden_hold,
+        hidden_context_menu,
+    )) = stack.pop()
     {
         let Some(view) = screen.mounted(id) else {
             continue;
@@ -282,6 +289,11 @@ pub(crate) fn nodes(screen: &impl ScreenData) -> Vec<SemanticNode> {
             } else {
                 hidden_hold
             };
+            let hidden_context_menu = if view.listens(EventKind::ContextMenu) {
+                Some(id)
+            } else {
+                hidden_context_menu
+            };
             // Left out, but still under `parent` (the nearest node in
             // the tree) for native hits.
             if let Some(owner) = parent.and_then(|parent| at.get(&parent).copied()) {
@@ -293,18 +305,26 @@ pub(crate) fn nodes(screen: &impl ScreenData) -> Vec<SemanticNode> {
                 if let Some(receiver) = hidden_hold {
                     owner.hidden_hold_owners.push((id, receiver));
                 }
+                if let Some(receiver) = hidden_context_menu {
+                    owner.hidden_context_menu_owners.push((id, receiver));
+                }
                 if let Some(span) = view.span() {
                     owner
                         .hidden_text_spans
                         .push((id, span.view, span.start, span.end));
                 }
             }
-            stack.extend(
-                children
-                    .into_iter()
-                    .rev()
-                    .map(|child| (child, parent, true, disabled, hidden_press, hidden_hold)),
-            );
+            stack.extend(children.into_iter().rev().map(|child| {
+                (
+                    child,
+                    parent,
+                    true,
+                    disabled,
+                    hidden_press,
+                    hidden_hold,
+                    hidden_context_menu,
+                )
+            }));
             continue;
         }
         let role = semantic_role(view.role(), view.kind(), view.listens(EventKind::Press));
@@ -376,6 +396,7 @@ pub(crate) fn nodes(screen: &impl ScreenData) -> Vec<SemanticNode> {
             pressable: view.listens(EventKind::Press),
             long_press: view.listens(EventKind::LongPress),
             touch: view.listens(EventKind::Touch),
+            context_menu: view.listens(EventKind::ContextMenu),
             states,
             native_target: if view.canvas_node() {
                 view.parent()
@@ -395,13 +416,14 @@ pub(crate) fn nodes(screen: &impl ScreenData) -> Vec<SemanticNode> {
             hidden_descendants: Vec::new(),
             hidden_press_owners: Vec::new(),
             hidden_hold_owners: Vec::new(),
+            hidden_context_menu_owners: Vec::new(),
             hidden_text_spans: Vec::new(),
         });
         stack.extend(
             children
                 .into_iter()
                 .rev()
-                .map(|child| (child, Some(id), hidden, disabled, None, None)),
+                .map(|child| (child, Some(id), hidden, disabled, None, None, None)),
         );
     }
     nodes
@@ -871,6 +893,30 @@ mod tests {
         ]));
         let nodes = nodes(&screen);
         assert_eq!(nodes[1].hidden_hold_owners, [(11, 11)]);
+        assert!(nodes[1].hidden_press_owners.is_empty());
+    }
+
+    #[test]
+    fn semantic_tree_marks_hidden_context_menu_owners() {
+        let mut screen = Screen::default();
+        screen.apply(&batch(vec![
+            create(10, ViewKind::View),
+            create(11, ViewKind::View),
+            insert(ROOT, 10),
+            insert(10, 11),
+            props(11, |props| props.accessibility.hidden = true),
+            MountItem::Events {
+                id: 11,
+                events: {
+                    let mut events = EventMask::default();
+                    events.set(EventKind::ContextMenu, true);
+                    events
+                },
+            },
+        ]));
+
+        let nodes = nodes(&screen);
+        assert_eq!(nodes[1].hidden_context_menu_owners, [(11, 11)]);
         assert!(nodes[1].hidden_press_owners.is_empty());
     }
 

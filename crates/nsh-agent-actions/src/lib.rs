@@ -133,6 +133,9 @@ pub struct SemanticNode {
     /// Whether this node observes raw touch events.
     #[serde(default)]
     pub touch: bool,
+    /// Whether this node handles context-menu (secondary press) events.
+    #[serde(default)]
+    pub context_menu: bool,
     /// The node's accessibility states.
     pub states: Vec<String>,
     /// The native view or precise native region represented by this node.
@@ -153,6 +156,10 @@ pub struct SemanticNode {
     /// the innermost hidden view around it that takes holds).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hidden_hold_owners: Vec<(NodeId, NodeId)>,
+    /// Those of [`SemanticNode::hidden_descendants`] a context-menu
+    /// (secondary press) goes to a hidden view of their own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_context_menu_owners: Vec<(NodeId, NodeId)>,
     /// The link spans of hidden text views under this node, as
     /// `(link, text view, start, end)`: a native hit reports the text
     /// view while the gesture can belong to the link at the point.
@@ -190,6 +197,117 @@ impl SemanticKeybinding {
     }
 }
 
+/// Which button a pointer press delivers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PressButton {
+    /// The platform's primary button.
+    #[default]
+    Primary,
+    /// The platform's secondary button (right-click on a desktop).
+    Secondary,
+}
+
+/// One portable modifier key held for input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum KeyModifier {
+    /// Control.
+    Ctrl,
+    /// Shift.
+    Shift,
+    /// Alt (Option on macOS).
+    Alt,
+    /// The platform command/meta key.
+    Cmd,
+}
+
+impl KeyModifier {
+    /// The canonical `nsh/keymap` spelling of this modifier.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ctrl => "ctrl",
+            Self::Shift => "shift",
+            Self::Alt => "alt",
+            Self::Cmd => "cmd",
+        }
+    }
+}
+
+/// How a pointer press is delivered beyond its point: its button and the
+/// modifiers held while it lands. The default is exactly the unmodified
+/// primary press every host already had.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PressOptions {
+    /// The button pressed.
+    pub button: PressButton,
+    /// Modifier keys held for the press.
+    pub modifiers: Vec<KeyModifier>,
+}
+
+impl PressOptions {
+    /// Options for a press of `button` with `modifiers` held.
+    pub fn new(button: PressButton, modifiers: Vec<KeyModifier>) -> Self {
+        Self { button, modifiers }
+    }
+
+    /// Whether this is the pre-feature unmodified primary press.
+    pub fn is_plain(&self) -> bool {
+        self.button == PressButton::Primary && self.modifiers.is_empty()
+    }
+}
+
+/// The modifiers as a `hold_keys` chord in `nsh/keymap`'s canonical order
+/// (`ctrl+alt+shift+cmd`). Repeats are dropped: holding a key twice is the
+/// same physical state, while the wire rejects them before this point.
+pub fn modifier_hold_chord(modifiers: &[KeyModifier]) -> String {
+    let mut ordered = modifiers.to_vec();
+    ordered.sort_unstable();
+    ordered.dedup();
+    // `nsh/keymap` displays ctrl+alt+shift+cmd; the portable enum's wire
+    // order differs, so order explicitly rather than relying on `Ord`.
+    [
+        KeyModifier::Ctrl,
+        KeyModifier::Alt,
+        KeyModifier::Shift,
+        KeyModifier::Cmd,
+    ]
+    .into_iter()
+    .filter(|modifier| ordered.contains(modifier))
+    .map(KeyModifier::as_str)
+    .collect::<Vec<_>>()
+    .join("+")
+}
+
+/// Adds `modifiers` to the bare key `key`, answering the canonical chord
+/// `nsh/keymap` parses. A `key` that is already a chord is refused here:
+/// adding modifiers to it could otherwise silently mean a different chord.
+pub fn chord_with_modifiers(key: &str, modifiers: &[KeyModifier]) -> Result<String, String> {
+    if modifiers.is_empty() {
+        return Ok(key.to_owned());
+    }
+    let bare = nsh_core::keymap::Keystroke::parse(key, nsh_core::platform::Os::Linux)
+        .map_err(|error| error.to_string())?;
+    if bare.modifiers != nsh_core::keymap::Modifiers::default() {
+        return Err(format!(
+            "key `{key}` already has modifiers; send the bare key and the modifiers field"
+        ));
+    }
+    let mut merged = nsh_core::keymap::Modifiers::default();
+    for modifier in modifiers {
+        match modifier {
+            KeyModifier::Ctrl => merged.ctrl = true,
+            KeyModifier::Shift => merged.shift = true,
+            KeyModifier::Alt => merged.alt = true,
+            KeyModifier::Cmd => merged.cmd = true,
+        }
+    }
+    Ok(nsh_core::keymap::Keystroke {
+        modifiers: merged,
+        key: bare.key,
+    }
+    .to_string())
+}
+
 #[derive(Clone, Copy)]
 struct TargetGeometry {
     owner: NodeId,
@@ -201,6 +319,7 @@ struct TargetGeometry {
 enum PointActionability {
     Any,
     Press,
+    SecondaryPress,
     LongPress,
 }
 
@@ -260,6 +379,27 @@ pub trait StrictNative: Native {
     fn validate_keys(&self, keys: &str) -> Result<(), String> {
         let _ = keys;
         Ok(())
+    }
+
+    /// Whether secondary pointer presses really reach the platform's
+    /// secondary-button path. `false` is an honest refusal, never a primary
+    /// press substituted for one.
+    fn supports_secondary_press(&self) -> bool {
+        false
+    }
+
+    /// Whether [`Native::hold_keys`] makes subsequent pointer input carry
+    /// the held modifiers on this backend.
+    fn supports_pointer_modifiers(&self) -> bool {
+        false
+    }
+
+    /// Whether hardware key chords built from [`KeyModifier`] and a bare
+    /// key can be delivered through [`Native::press_keys`]. A backend can
+    /// still refuse an individual unsupported chord in
+    /// [`StrictNative::validate_keys`].
+    fn supports_key_modifiers(&self) -> bool {
+        false
     }
 
     /// Whether the platform reports what has the keyboard focus
@@ -601,6 +741,31 @@ fn press_owner(nodes: &[SemanticNode], target: &SemanticNode) -> Option<NodeId> 
     while let Some(parent_id) = parent {
         let ancestor = nodes.iter().find(|node| node.id == parent_id)?;
         if ancestor.pressable {
+            return Some(ancestor.id);
+        }
+        if ancestor.modal {
+            return None;
+        }
+        parent = ancestor.parent;
+    }
+    None
+}
+
+/// What a secondary press on `target` goes to: an input itself (the
+/// platform's text menu is its secondary response), itself or its nearest
+/// ancestor listening to `onContextMenu` (`None`: nothing takes it). The
+/// walk ends at a modal root for the same reason a primary press does.
+fn context_menu_owner(nodes: &[SemanticNode], target: &SemanticNode) -> Option<NodeId> {
+    if target.input || target.context_menu {
+        return Some(target.id);
+    }
+    if target.modal {
+        return None;
+    }
+    let mut parent = target.parent;
+    while let Some(parent_id) = parent {
+        let ancestor = nodes.iter().find(|node| node.id == parent_id)?;
+        if ancestor.input || ancestor.context_menu {
             return Some(ancestor.id);
         }
         if ancestor.modal {
@@ -1164,6 +1329,98 @@ impl Agent {
         self.require_hit_test
     }
 
+    /// Whether this backend delivers secondary pointer presses.
+    pub fn supports_secondary_press(&self) -> bool {
+        self.native.supports_secondary_press()
+    }
+
+    /// Whether this backend delivers pointer modifiers.
+    pub fn supports_pointer_modifiers(&self) -> bool {
+        self.native.supports_pointer_modifiers()
+    }
+
+    /// Whether this backend delivers modified hardware key chords.
+    pub fn supports_key_modifiers(&self) -> bool {
+        self.native.supports_key_modifiers()
+    }
+
+    /// Refuses press options this backend cannot deliver before any input.
+    fn validate_press_options(&self, options: &PressOptions) -> Result<(), String> {
+        if options.button == PressButton::Secondary && !self.native.supports_secondary_press() {
+            return Err("unsupported_op: secondary_press is unsupported on this platform".into());
+        }
+        if !options.modifiers.is_empty() && !self.native.supports_pointer_modifiers() {
+            return Err(
+                "unsupported_op: modifiers are unsupported for pointer input on this platform"
+                    .into(),
+            );
+        }
+        Ok(())
+    }
+
+    /// Dispatches one checked pointer press, holding modifiers around it.
+    /// A failed modifier press dispatches no pointer input; release is
+    /// attempted on every path after a successful hold and reported when it
+    /// fails, even when the pointer dispatch failed too.
+    fn dispatch_press_with_options(
+        &self,
+        at: Point<Points>,
+        options: &PressOptions,
+    ) -> Result<(), String> {
+        self.validate_press_options(options)?;
+        let dispatch = |agent: &Self| match options.button {
+            PressButton::Primary => {
+                agent.native.press(at);
+                Ok(())
+            }
+            PressButton::Secondary => agent.native.right_click(at),
+        };
+        let result = if options.modifiers.is_empty() {
+            dispatch(self)
+        } else {
+            let chord = modifier_hold_chord(&options.modifiers);
+            self.native.hold_keys(&chord, true)?;
+            let dispatched = dispatch(self);
+            let released = self.native.hold_keys(&chord, false);
+            match (dispatched, released) {
+                (Ok(()), Ok(())) => Ok(()),
+                (Err(input), Ok(())) => Err(input),
+                (Ok(()), Err(release)) => Err(format!(
+                    "the press was delivered, but releasing held modifiers failed: {release}"
+                )),
+                (Err(input), Err(release)) => Err(format!(
+                    "{input}; releasing held modifiers also failed: {release}"
+                )),
+            }
+        };
+        result?;
+        self.settled()
+    }
+
+    /// Proves a secondary press hit goes to `expected` before input. This
+    /// is deliberately separate from the primary press proof: a button can
+    /// take clicks without taking context-menu events, and vice versa.
+    fn check_secondary_receiver(
+        &self,
+        nodes: &[SemanticNode],
+        target: &SemanticNode,
+        expected: NodeId,
+        at: Point<Points>,
+    ) -> Result<(), String> {
+        let hit = self
+            .native
+            .hit_at(at)?
+            .ok_or("offscreen: coordinate has no native target")?;
+        if self.secondary_receiver_matches(nodes, hit, at, target, expected)? {
+            Ok(())
+        } else {
+            Err(format!(
+                "node {} does not take the secondary press at ({}, {})",
+                target.id, at.x.0, at.y.0
+            ))
+        }
+    }
+
     /// Clicks semantic node `id`, after native actionability is established.
     pub fn press_node(&self, id: NodeId) -> Result<(), String> {
         self.press_node_reporting_scrolls(id).map(|_| ())
@@ -1179,6 +1436,18 @@ impl Agent {
     /// [`Agent::press_node`], answering how many scroll gestures clearing an
     /// occluding floating cover the press took.
     pub fn press_node_reporting_scrolls(&self, id: NodeId) -> Result<usize, String> {
+        self.press_node_reporting_scrolls_with_options(id, &PressOptions::default())
+    }
+
+    /// [`Agent::press_node_reporting_scrolls`] with an explicit button and
+    /// pointer modifiers. Unsupported input is refused before anything is
+    /// dispatched.
+    pub fn press_node_reporting_scrolls_with_options(
+        &self,
+        id: NodeId,
+        options: &PressOptions,
+    ) -> Result<usize, String> {
+        self.validate_press_options(options)?;
         self.settled_and_keyboard()?;
         let selector = format!("node {id}");
         let nodes = self.scene.semantic_tree()?;
@@ -1189,22 +1458,29 @@ impl Agent {
         if !target.enabled {
             return Err(format!("`{selector}` is disabled"));
         }
-        let owner =
-            press_owner(&nodes, target).ok_or_else(|| format!("`{selector}` is not pressable"))?;
+        let owner = match options.button {
+            PressButton::Primary => press_owner(&nodes, target)
+                .ok_or_else(|| format!("`{selector}` is not pressable"))?,
+            PressButton::Secondary => context_menu_owner(&nodes, target)
+                .ok_or_else(|| format!("`{selector}` has no context-menu receiver"))?,
+        };
         let selected = self.target_point(id, &selector)?;
         let geometry = self
             .target_geometry(target)
             .ok_or_else(|| format!("`{selector}` is offscreen (no native bounds)"))?;
+        let proof = (options.button == PressButton::Primary).then_some(owner);
         let (at, scrolled) = self.actionable_point_with_press_owner_scrolling_clear_count(
             id,
             geometry.owner,
             selected,
             &selector,
-            Some(owner),
+            proof,
             target.input,
         )?;
-        self.native.press(at);
-        self.settled()?;
+        if options.button == PressButton::Secondary {
+            self.check_secondary_receiver(&nodes, target, owner, at)?;
+        }
+        self.dispatch_press_with_options(at, options)?;
         Ok(scrolled)
     }
 
@@ -1214,6 +1490,18 @@ impl Agent {
     /// node on screen, and the press passes the same actionability check
     /// as [`Agent::press_node`] there; it is never moved.
     pub fn press_node_within(&self, id: NodeId, within: Point<Points>) -> Result<(), String> {
+        self.press_node_within_with_options(id, within, &PressOptions::default())
+    }
+
+    /// [`Agent::press_node_within`] with an explicit button and pointer
+    /// modifiers. The exact point is never moved.
+    pub fn press_node_within_with_options(
+        &self,
+        id: NodeId,
+        within: Point<Points>,
+        options: &PressOptions,
+    ) -> Result<(), String> {
+        self.validate_press_options(options)?;
         self.settled_and_keyboard()?;
         let selector = format!("node {id}");
         let nodes = self.scene.semantic_tree()?;
@@ -1224,24 +1512,31 @@ impl Agent {
         if !target.enabled {
             return Err(format!("`{selector}` is disabled"));
         }
-        let owner =
-            press_owner(&nodes, target).ok_or_else(|| format!("`{selector}` is not pressable"))?;
+        let owner = match options.button {
+            PressButton::Primary => press_owner(&nodes, target)
+                .ok_or_else(|| format!("`{selector}` is not pressable"))?,
+            PressButton::Secondary => context_menu_owner(&nodes, target)
+                .ok_or_else(|| format!("`{selector}` has no context-menu receiver"))?,
+        };
         let geometry = self
             .target_geometry(target)
             .ok_or_else(|| format!("`{selector}` is offscreen (no native bounds)"))?;
         let at = point_within(geometry.bounds, within, &selector)?;
+        let proof = (options.button == PressButton::Primary).then_some(owner);
         let at = self.actionable_point_with_press_owner(
             id,
             geometry.owner,
             at,
             &selector,
-            Some(owner),
+            proof,
             true,
             false,
             target.input,
         )?;
-        self.native.press(at);
-        self.settled()
+        if options.button == PressButton::Secondary {
+            self.check_secondary_receiver(&nodes, target, owner, at)?;
+        }
+        self.dispatch_press_with_options(at, options)
     }
 
     /// Presses and holds semantic node `id`, after long-press actionability is
@@ -1635,6 +1930,28 @@ impl Agent {
         self.settled()
     }
 
+    /// Sends `key` with `modifiers` as one canonical hardware chord. The
+    /// key must be bare when modifiers are present, so two spellings cannot
+    /// combine into an unintended chord. Unsupported backends refuse before
+    /// focus or input.
+    pub fn key_node_with_modifiers(
+        &self,
+        id: NodeId,
+        key: &str,
+        modifiers: &[KeyModifier],
+    ) -> Result<(), String> {
+        if modifiers.is_empty() {
+            return self.key_node(id, key);
+        }
+        if !self.native.supports_key_modifiers() {
+            return Err(
+                "unsupported_op: modifiers are unsupported for key input on this platform".into(),
+            );
+        }
+        let chord = chord_with_modifiers(key, modifiers)?;
+        self.key_node(id, &chord)
+    }
+
     /// Sends a hardware key chord after verifying the target.
     pub fn key_node(&self, id: NodeId, keys: &str) -> Result<(), String> {
         // A paste chord pastes the system clipboard, which can hold what a
@@ -1823,9 +2140,22 @@ impl Agent {
 
     /// Presses the semantic node hit by a checked native point.
     pub fn press_at(&self, at: Point<Points>) -> Result<(), String> {
-        let (_, at) = self.checked_point_target(at, PointActionability::Press)?;
-        self.native.press(at);
-        self.settled()
+        self.press_at_with_options(at, &PressOptions::default())
+    }
+
+    /// [`Agent::press_at`] with an explicit button and pointer modifiers.
+    pub fn press_at_with_options(
+        &self,
+        at: Point<Points>,
+        options: &PressOptions,
+    ) -> Result<(), String> {
+        self.validate_press_options(options)?;
+        let actionability = match options.button {
+            PressButton::Primary => PointActionability::Press,
+            PressButton::Secondary => PointActionability::SecondaryPress,
+        };
+        let (_, at) = self.checked_point_target(at, actionability)?;
+        self.dispatch_press_with_options(at, options)
     }
 
     /// Hovers the semantic node hit by a checked native point.
@@ -2095,6 +2425,9 @@ impl Agent {
                     .ok_or("target_gone: coordinate has no semantic target")?;
                 let (gesture, owners) = match actionability {
                     PointActionability::Press => ("press", owner.hidden_press_owners.clone()),
+                    PointActionability::SecondaryPress => {
+                        ("secondary press", owner.hidden_context_menu_owners.clone())
+                    }
                     // A hold's release is still a press: a hidden view
                     // hearing either gesture intercepts the hold, its own
                     // hold owner first when it listens for both.
@@ -2167,6 +2500,18 @@ impl Agent {
                     link.id
                 }
             }
+            PointActionability::SecondaryPress => {
+                if let Some(span) = self.context_menu_span_at(&nodes, id, at) {
+                    if !span.enabled {
+                        return Err(format!("node {} is disabled", span.id));
+                    }
+                    target = span.id;
+                    span.id
+                } else {
+                    context_menu_owner(&nodes, node)
+                        .ok_or_else(|| format!("node {id} has no context-menu receiver"))?
+                }
+            }
             PointActionability::LongPress => {
                 let selector = format!("view:{id}");
                 // A hold on a link inside pressable text goes to the
@@ -2220,6 +2565,9 @@ impl Agent {
         } else {
             self.explicit_actionable_point(target, id, at, &selector)?
         };
+        if matches!(actionability, PointActionability::SecondaryPress) {
+            self.check_secondary_receiver(&nodes, node, action_target, at)?;
+        }
         Ok((action_target, at))
     }
 
@@ -2234,6 +2582,17 @@ impl Agent {
         at: Point<Points>,
     ) -> Option<&'a SemanticNode> {
         self.span_at(nodes, text, at, |node| node.pressable)
+    }
+
+    /// The context-menu span of text view `text` whose characters are at
+    /// `at`, innermost as a pressable span is.
+    fn context_menu_span_at<'a>(
+        &self,
+        nodes: &'a [SemanticNode],
+        text: NodeId,
+        at: Point<Points>,
+    ) -> Option<&'a SemanticNode> {
+        self.span_at(nodes, text, at, |node| node.context_menu)
     }
 
     /// [`Agent::pressable_span_at`] matching spans that can take a hold —
@@ -2339,6 +2698,93 @@ impl Agent {
             current = parents.get(&id).copied().flatten();
         }
         None
+    }
+
+    /// The view a secondary press at `at` (which natively hit `hit`)
+    /// goes to: a context-menu span under the point, an input or view
+    /// listening to `onContextMenu`, or the nearest such ancestor. Hidden
+    /// views resolve through their recorded context-menu owner.
+    fn context_menu_receiver(
+        &self,
+        nodes: &[SemanticNode],
+        by_id: &std::collections::HashMap<NodeId, &SemanticNode>,
+        parents: &std::collections::HashMap<NodeId, Option<NodeId>>,
+        hidden_context_menu_owners: &std::collections::HashMap<NodeId, NodeId>,
+        hit: NodeId,
+        at: Point<Points>,
+    ) -> Option<NodeId> {
+        if let Some(receiver) = self.hidden_owner_at(nodes, hidden_context_menu_owners, hit, at) {
+            return Some(receiver);
+        }
+        if let Some(node) = by_id.get(&hit).copied() {
+            if let Some(span) = self.context_menu_span_at(nodes, hit, at) {
+                return Some(span.id);
+            }
+            return context_menu_owner(nodes, node);
+        }
+        let mut current = parents.get(&hit).copied().flatten();
+        while let Some(id) = current {
+            if let Some(&receiver) = hidden_context_menu_owners.get(&id) {
+                return Some(receiver);
+            }
+            if let Some(node) = by_id.get(&id) {
+                return context_menu_owner(nodes, node);
+            }
+            current = parents.get(&id).copied().flatten();
+        }
+        None
+    }
+
+    /// Whether the secondary press hit-test resolution is exactly the
+    /// receiver `expected` on the target it was aimed at. As with a
+    /// primary press, sharing the receiver is not enough when the hit is a
+    /// covering sibling outside the target.
+    fn secondary_receiver_matches(
+        &self,
+        nodes: &[SemanticNode],
+        hit: NodeId,
+        at: Point<Points>,
+        target: &SemanticNode,
+        expected: NodeId,
+    ) -> Result<bool, String> {
+        let by_id: std::collections::HashMap<NodeId, &SemanticNode> =
+            nodes.iter().map(|node| (node.id, node)).collect();
+        let parents = mounted_parents(nodes);
+        let hidden_context_menu_owners: std::collections::HashMap<NodeId, NodeId> = nodes
+            .iter()
+            .flat_map(|node| node.hidden_context_menu_owners.iter().copied())
+            .collect();
+        let Some(receiver) = self.context_menu_receiver(
+            nodes,
+            &by_id,
+            &parents,
+            &hidden_context_menu_owners,
+            hit,
+            at,
+        ) else {
+            return Ok(false);
+        };
+        if receiver != expected {
+            return Ok(false);
+        }
+        let mut hit_node = Some(hit);
+        let semantic_hit = loop {
+            match hit_node {
+                None => break None,
+                Some(id) if by_id.contains_key(&id) => break Some(id),
+                Some(id) => {
+                    hit_node = nodes
+                        .iter()
+                        .find(|node| node.hidden_descendants.contains(&id))
+                        .map(|node| node.id)
+                        .or_else(|| parents.get(&id).copied().flatten());
+                }
+            }
+        };
+        Ok(semantic_hit.is_some_and(|hit_node| {
+            is_descendant_or_same(hit_node, target.id, &parents)
+                || is_descendant_or_same(target.id, hit_node, &parents)
+        }))
     }
 
     /// [`Agent::press_receiver`] for a hold: every receiver a long press

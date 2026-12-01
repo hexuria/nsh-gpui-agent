@@ -228,12 +228,16 @@ a build. Input provenance, settle behavior, file drops, surface ownership and wi
 
 ## gpui-agent version
 
-This repository speaks `gpui-agent` `=0.4.0`. It was moved out of the fork at `=0.3.0`, so behavior could be compared
-like for like, and went to 0.4.0 afterwards with no source change: 0.4.0 changed the client's recipes, not what a
-host implements.
+This repository currently pins `gpui-agent` to commit
+[`fcfc5693c0ab90a418e88799c8849f2840ed2d68`](https://github.com/hexuria/gpui-agent/commit/fcfc5693c0ab90a418e88799c8849f2840ed2d68),
+the first revision with secondary presses and input modifiers. Nothing here is published to crates.io; an app that
+serves a gpui-agent session of its own should pin the same revision, so the build holds one copy. Until a numbered
+gpui-agent release carries the input protocol, use a command line built from that revision.
 
-An app that serves a gpui-agent session of its own should name the same version, so the build holds one copy.
-Use the 0.4.0 command line (`cargo install gpui-agent-cli --version =0.4.0 --locked`).
+Secondary presses and modifiers are advertised only where the backend can deliver them. Linux and the owned-Chromium
+web driver advertise both `secondary_press` and `modifiers`; macOS and Windows advertise `secondary_press` only while
+their pointer-modifier path is absent; Android, iOS and user-opened web tabs advertise neither. A host refuses input
+it cannot deliver exactly rather than dropping the button or modifiers.
 
 ## Background and foreground
 

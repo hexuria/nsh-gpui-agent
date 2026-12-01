@@ -12,6 +12,12 @@ use super::*;
 
 static STRICT_ENV_LOCK: Mutex<()> = Mutex::new(());
 
+type AgentProbe = (
+    Agent,
+    Arc<Mutex<Vec<Point<Points>>>>,
+    Arc<std::sync::atomic::AtomicUsize>,
+);
+
 fn pick_value(pick: Pick) -> serde_json::Value {
     match pick {
         Pick::One(id) => serde_json::json!({ "one": id }),
@@ -226,6 +232,31 @@ impl Native for GateNative {
     fn drag(&self, at: Point<Points>, _: Point<Points>) {
         self.record("drag", Some(at));
     }
+    fn right_click(&self, at: Point<Points>) -> Result<(), String> {
+        self.record("right_click", Some(at));
+        Ok(())
+    }
+    fn hold_keys(&self, keys: &str, down: bool) -> Result<(), String> {
+        let mode = GATE_HOLD_FAIL_MODE.with(std::cell::Cell::get);
+        if (down && mode == 1) || (!down && mode == 2) {
+            return Err(if down {
+                "hold failed"
+            } else {
+                "release failed"
+            }
+            .into());
+        }
+        self.record(
+            if down {
+                "hold_keys_down"
+            } else {
+                "hold_keys_up"
+            },
+            None,
+        );
+        let _ = keys;
+        Ok(())
+    }
     fn hover(&self, at: Point<Points>) -> Result<(), String> {
         if self.windows.is_none() {
             return Err("this platform has no mouse".into());
@@ -298,6 +329,8 @@ thread_local! {
     static GATE_FOCUSED: std::cell::Cell<Option<NodeId>> = const { std::cell::Cell::new(None) };
     /// The input a press gives the focus to, on this test's thread.
     static GATE_FOCUS_ON_PRESS: std::cell::Cell<Option<NodeId>> = const { std::cell::Cell::new(None) };
+    /// Test-only modifier-hold failure mode: 1 fails pressing, 2 fails release.
+    static GATE_HOLD_FAIL_MODE: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
 }
 
 impl GateNative {
@@ -339,6 +372,15 @@ impl GateNative {
 
 impl StrictNative for GateNative {
     fn focus_known(&self) -> bool {
+        true
+    }
+    fn supports_secondary_press(&self) -> bool {
+        true
+    }
+    fn supports_pointer_modifiers(&self) -> bool {
+        true
+    }
+    fn supports_key_modifiers(&self) -> bool {
         true
     }
     fn keyboard_frame(&self) -> Result<Option<Bounds<Points>>, String> {
@@ -1153,6 +1195,165 @@ fn missing_nodes_and_cross_window_drags_dispatch_no_input() {
     );
     assert!(windows.actions.lock().unwrap().is_empty());
     assert!(windows.targets.lock().unwrap().is_empty());
+}
+
+fn secondary_press_agent() -> (Agent, Arc<WindowRecords>) {
+    use nsh_core::{EventMask, MountItem, ViewProps};
+
+    let model = Arc::new(Model::default());
+    let mut items = Vec::new();
+    for (id, event, x) in [
+        (2, EventKind::ContextMenu, 0.0),
+        (3, EventKind::Press, 20.0),
+    ] {
+        let mut events = EventMask::default();
+        events.set(event, true);
+        items.extend([
+            MountItem::Create {
+                id,
+                kind: nsh_core::ViewKind::View,
+            },
+            MountItem::Frame {
+                id,
+                frame: Bounds::new(point(px(x), px(0.0)), size(px(10.0), px(10.0))),
+            },
+            MountItem::Insert {
+                parent: 1,
+                child: id,
+                before: None,
+            },
+            MountItem::Events { id, events },
+            MountItem::ViewProps {
+                id,
+                props: Box::new(ViewProps::default()),
+            },
+        ]);
+    }
+    model.apply(&MountBatch { items });
+    let windows = Arc::new(WindowRecords {
+        selected: Mutex::new(1),
+        nodes: [(2, 1), (3, 1)].into(),
+        ..Default::default()
+    });
+    let native = GateNative {
+        windows: Some(windows.clone()),
+        bounds: [
+            (
+                2,
+                Bounds::new(point(px(0.0), px(0.0)), size(px(10.0), px(10.0))),
+            ),
+            (
+                3,
+                Bounds::new(point(px(20.0), px(0.0)), size(px(10.0), px(10.0))),
+            ),
+        ]
+        .into(),
+        text_bounds: Default::default(),
+        hit: Ok(None),
+        hits: Arc::default(),
+        presses: Arc::default(),
+        pressed_at: Arc::default(),
+        long_presses: Arc::default(),
+        typed: Arc::default(),
+        viewport: size(px(100.0), px(100.0)),
+    };
+    (
+        Agent::requiring_native_hit_test(model, Box::new(native)),
+        windows,
+    )
+}
+
+fn secondary_options(modifiers: &[KeyModifier]) -> PressOptions {
+    PressOptions::new(PressButton::Secondary, modifiers.to_vec())
+}
+
+#[test]
+fn secondary_press_uses_context_menu_actionability_not_primary_pressability() {
+    let (agent, windows) = secondary_press_agent();
+
+    agent
+        .press_node_reporting_scrolls_with_options(2, &secondary_options(&[]))
+        .unwrap();
+    assert_eq!(
+        windows
+            .actions
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(name, ..)| *name)
+            .collect::<Vec<_>>(),
+        vec!["right_click"]
+    );
+
+    assert!(
+        agent.press_node(2).unwrap_err().contains("not pressable"),
+        "a pure context-menu target is not primary-pressable"
+    );
+    let error = agent
+        .press_node_reporting_scrolls_with_options(3, &secondary_options(&[]))
+        .unwrap_err();
+    assert!(
+        error.contains("no context-menu receiver"),
+        "a primary-only target cannot fake a secondary press: {error}"
+    );
+    assert_eq!(
+        windows
+            .actions
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(name, ..)| *name == "right_click")
+            .count(),
+        1,
+        "the refused press dispatches no input"
+    );
+}
+
+#[test]
+fn pointer_modifiers_wrap_the_press_and_release_on_every_outcome() {
+    let (agent, windows) = secondary_press_agent();
+    let options = PressOptions::new(
+        PressButton::Primary,
+        vec![KeyModifier::Shift, KeyModifier::Ctrl],
+    );
+    agent
+        .press_node_reporting_scrolls_with_options(3, &options)
+        .unwrap();
+    assert_eq!(
+        windows
+            .actions
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(name, ..)| *name)
+            .collect::<Vec<_>>(),
+        vec!["hold_keys_down", "press", "hold_keys_up"]
+    );
+
+    GATE_HOLD_FAIL_MODE.with(|mode| mode.set(1));
+    let error = agent
+        .press_node_reporting_scrolls_with_options(3, &options)
+        .unwrap_err();
+    GATE_HOLD_FAIL_MODE.with(|mode| mode.set(0));
+    assert!(error.contains("hold failed"));
+    let presses_after_failure = windows
+        .actions
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(name, ..)| *name == "press")
+        .count();
+    assert_eq!(
+        presses_after_failure, 1,
+        "a failed hold dispatches no pointer input"
+    );
+
+    GATE_HOLD_FAIL_MODE.with(|mode| mode.set(2));
+    let error = agent
+        .press_node_reporting_scrolls_with_options(3, &options)
+        .unwrap_err();
+    GATE_HOLD_FAIL_MODE.with(|mode| mode.set(0));
+    assert!(error.contains("releasing held modifiers failed"), "{error}");
 }
 
 #[test]
@@ -3397,11 +3598,7 @@ fn keyboard_input_agent(
     input: Bounds<Points>,
     keyboard: Option<Bounds<Points>>,
     focused: bool,
-) -> (
-    Agent,
-    Arc<Mutex<Vec<Point<Points>>>>,
-    Arc<std::sync::atomic::AtomicUsize>,
-) {
+) -> AgentProbe {
     GATE_KEYBOARD.with(|frame| frame.set(keyboard));
     GATE_FOCUSED.with(|id| id.set(focused.then_some(2)));
     let pressed_at = Arc::new(Mutex::new(Vec::new()));
@@ -3496,28 +3693,13 @@ fn a_keyboard_frame_counts_once_it_has_stayed_put() {
 /// An OTP-like component: group 2 holds input 3 and cell 4 over it, and
 /// node 5 sits beside the group; every hit is `hit`, and a press gives the
 /// focus to `focus_on_press`.
-fn overlay_agent(
-    hit: NodeId,
-    focus_on_press: Option<NodeId>,
-) -> (
-    Agent,
-    Arc<Mutex<Vec<Point<Points>>>>,
-    Arc<std::sync::atomic::AtomicUsize>,
-) {
+fn overlay_agent(hit: NodeId, focus_on_press: Option<NodeId>) -> AgentProbe {
     overlay_agent_with(hit, focus_on_press, false)
 }
 
 /// [`overlay_agent`] whose cell 4 takes presses itself when `pressable`
 /// (a clear button or a Paste button over the box).
-fn overlay_agent_with(
-    hit: NodeId,
-    focus_on_press: Option<NodeId>,
-    pressable: bool,
-) -> (
-    Agent,
-    Arc<Mutex<Vec<Point<Points>>>>,
-    Arc<std::sync::atomic::AtomicUsize>,
-) {
+fn overlay_agent_with(hit: NodeId, focus_on_press: Option<NodeId>, pressable: bool) -> AgentProbe {
     overlay_agent_shaped(hit, focus_on_press, pressable, false, true, false, None)
 }
 
@@ -3530,11 +3712,7 @@ fn overlay_agent_shaped(
     overlay_touch: bool,
     overlay_modal: bool,
     overlay_bounds: Option<Bounds<Points>>,
-) -> (
-    Agent,
-    Arc<Mutex<Vec<Point<Points>>>>,
-    Arc<std::sync::atomic::AtomicUsize>,
-) {
+) -> AgentProbe {
     GATE_KEYBOARD.with(|frame| frame.set(None));
     GATE_FOCUSED.with(|id| id.set(None));
     GATE_FOCUS_ON_PRESS.with(|id| id.set(focus_on_press));

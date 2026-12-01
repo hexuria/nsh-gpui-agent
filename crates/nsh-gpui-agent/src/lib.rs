@@ -20,7 +20,10 @@ use gpui_agent::{
     AgentHost, DispatchResult, HelloAuth, HelloInfo, KeybindingInfo, KeybindingScope, Op,
     PROTOCOL_VERSION, ScreenshotMode, UiNode, UiTree, role, scroll_capture::ScreenshotSpec,
 };
-use nsh_agent_actions::{Agent, SemanticKeybinding, SemanticNode};
+use nsh_agent_actions::{
+    Agent, KeyModifier as AgentKeyModifier, PressButton as AgentPressButton, PressOptions,
+    SemanticKeybinding, SemanticNode,
+};
 use nsh_core::{
     NodeId,
     geometry::{Point, Points},
@@ -58,6 +61,33 @@ pub const PRESS_WITHIN_FEATURE: &str = "press_within";
 /// A `within` offset as a point in the target's own frame.
 fn within_point(within: &gpui_agent::protocol::PointOffset) -> Point<Points> {
     Point::new(Points(within.x as f32), Points(within.y as f32))
+}
+
+/// Wire press fields as the action crate's own press options.
+fn press_options(
+    button: gpui_agent::PressButton,
+    modifiers: &[gpui_agent::KeyModifier],
+) -> PressOptions {
+    PressOptions::new(
+        match button {
+            gpui_agent::PressButton::Primary => AgentPressButton::Primary,
+            gpui_agent::PressButton::Secondary => AgentPressButton::Secondary,
+        },
+        modifiers
+            .iter()
+            .map(|modifier| match modifier {
+                gpui_agent::KeyModifier::Ctrl => AgentKeyModifier::Ctrl,
+                gpui_agent::KeyModifier::Shift => AgentKeyModifier::Shift,
+                gpui_agent::KeyModifier::Alt => AgentKeyModifier::Alt,
+                gpui_agent::KeyModifier::Cmd => AgentKeyModifier::Cmd,
+            })
+            .collect(),
+    )
+}
+
+/// Wire key modifiers as the action crate's own modifier type.
+fn key_modifiers(modifiers: &[gpui_agent::KeyModifier]) -> Vec<AgentKeyModifier> {
+    press_options(gpui_agent::PressButton::Primary, modifiers).modifiers
 }
 
 /// Native Shell host exposed through GPUI-agent.
@@ -146,15 +176,30 @@ impl NshAgentHost {
                     "`within` does not aim inside the platform's text menu: press the item".into(),
                 );
             }
+            let shaped = match op {
+                Op::Click { modifiers, .. } => !modifiers.is_empty(),
+                Op::Press {
+                    button, modifiers, ..
+                } => button.is_secondary() || !modifiers.is_empty(),
+                _ => false,
+            };
+            if shaped {
+                return Err("the platform's text menu takes only plain primary presses".into());
+            }
             return self
                 .agent
                 .press_text_menu_item(word)
                 .map(|()| DispatchResult::empty());
         }
         match op {
-            Op::Click { target, .. } => self
+            Op::Click {
+                target, modifiers, ..
+            } => self
                 .agent
-                .press_node_reporting_scrolls(self.node_id(target)?)
+                .press_node_reporting_scrolls_with_options(
+                    self.node_id(target)?,
+                    &press_options(gpui_agent::PressButton::Primary, modifiers),
+                )
                 .map(|scrolled| {
                     if scrolled == 0 {
                         DispatchResult::empty()
@@ -173,40 +218,57 @@ impl NshAgentHost {
             Op::Shutdown => Err(
                 "shutdown is unsupported for an attached app; stop the host process instead".into(),
             ),
-            Op::Key { target, key, .. } => self
+            Op::Key {
+                target,
+                key,
+                modifiers,
+                ..
+            } => self
                 .agent
-                .key_node(self.node_id(target)?, key)
+                .key_node_with_modifiers(self.node_id(target)?, key, &key_modifiers(modifiers))
                 .map(|()| DispatchResult::empty()),
             Op::Invoke { name, args } => self.invoke(name, args),
             Op::Press {
                 target,
-                within: Some(within),
+                x,
+                y,
+                within,
+                button,
+                modifiers,
                 ..
             } => {
-                let Some(target) = target else {
-                    return Err("`within` needs a target".into());
-                };
-                self.agent
-                    .press_node_within(self.node_id(target)?, within_point(within))
-                    .map(|()| DispatchResult::empty())
+                let options = press_options(*button, modifiers);
+                match (target, within, x, y) {
+                    (Some(target), Some(within), _, _) => self
+                        .agent
+                        .press_node_within_with_options(
+                            self.node_id(target)?,
+                            within_point(within),
+                            &options,
+                        )
+                        .map(|()| DispatchResult::empty()),
+                    (Some(target), None, _, _) => self
+                        .agent
+                        .press_node_reporting_scrolls_with_options(self.node_id(target)?, &options)
+                        .map(|scrolled| {
+                            if scrolled == 0 {
+                                DispatchResult::empty()
+                            } else {
+                                DispatchResult::json(serde_json::json!({"scrolled": scrolled}))
+                            }
+                        }),
+                    (None, Some(_), _, _) => Err("`within` needs a target".into()),
+                    (None, None, Some(x), Some(y)) => self
+                        .agent
+                        .press_at_with_options(
+                            Point::new(Points(*x as f32), Points(*y as f32)),
+                            &options,
+                        )
+                        .map(|()| DispatchResult::empty()),
+                    _ => Err("press needs target or x and y".into()),
+                }
             }
-            Op::Press { .. }
-            | Op::Scroll { .. }
-            | Op::Hover { .. }
-            | Op::Drag { .. }
-            | Op::Viewport { .. } => {
-                // The dispatcher has already checked a press's fingerprint;
-                // the remaining fields are the `invoke` arguments.
-                let op = match op {
-                    Op::Press { target, x, y, .. } => Op::Press {
-                        target: target.clone(),
-                        x: *x,
-                        y: *y,
-                        within: None,
-                        expect_fingerprint: None,
-                    },
-                    other => other.clone(),
-                };
+            Op::Scroll { .. } | Op::Hover { .. } | Op::Drag { .. } | Op::Viewport { .. } => {
                 match op.legacy_invoke() {
                     Some(Op::Invoke { name, args }) => self.invoke(&name, &args),
                     _ => Err(gpui_agent::unsupported_op("this operation")),
@@ -508,6 +570,12 @@ impl NshAgentHost {
                 ]);
             }
         }
+        if self.agent.supports_secondary_press() {
+            names.push(gpui_agent::protocol::SECONDARY_PRESS_FEATURE);
+        }
+        if self.agent.supports_pointer_modifiers() && self.agent.supports_key_modifiers() {
+            names.push(gpui_agent::protocol::MODIFIERS_FEATURE);
+        }
         // Every platform aims inside a target (`within`) and answers state
         // assertions: gpui-agent's own assert matches `UiNode.states`.
         names.extend([
@@ -594,6 +662,20 @@ impl NshAgentHost {
         };
         match name {
             "press" => {
+                let shaped_button = args
+                    .get("button")
+                    .is_some_and(|button| button.as_str() != Some("primary"));
+                let shaped_modifiers = args.get("modifiers").is_some_and(|modifiers| {
+                    modifiers
+                        .as_array()
+                        .is_none_or(|modifiers| !modifiers.is_empty())
+                });
+                if shaped_button || shaped_modifiers {
+                    return Err(
+                        "unsupported_op: invoke `press` cannot carry a secondary button or modifiers"
+                            .into(),
+                    );
+                }
                 if args.get("target").is_some() {
                     let scrolled = self.agent.press_node_reporting_scrolls(target("target")?)?;
                     if scrolled != 0 {
@@ -1468,6 +1550,13 @@ mod tests {
 
     use super::*;
 
+    type PressedPoints = Arc<std::sync::Mutex<Vec<Point<Points>>>>;
+    type ScrollLog = Arc<std::sync::Mutex<Vec<(Point<Points>, Point<Points>)>>>;
+    type HoldLog = Arc<std::sync::Mutex<Vec<(String, bool)>>>;
+    type KeyLog = Arc<std::sync::Mutex<Vec<String>>>;
+    type InputUnderCoverFixture = (NshAgentHost, ScrollLog);
+    type SecondaryCapableFixture = (NshAgentHost, PressedPoints, HoldLog, KeyLog);
+
     struct SnapshotScene(
         Result<Vec<SemanticNode>, String>,
         u64,
@@ -1638,7 +1727,12 @@ mod tests {
         /// The hit after a scroll in the scroll-clear tests.
         hit_after_scroll: Option<NodeId>,
         /// Scrolls the test native recorded.
-        scrolls: Arc<std::sync::Mutex<Vec<(Point<Points>, Point<Points>)>>>,
+        scrolls: ScrollLog,
+        /// Secondary presses and modifier hold transitions recorded.
+        right_clicks: PressedPoints,
+        holds: HoldLog,
+        /// Whether this fake is a capable desktop backend.
+        input_capabilities: bool,
     }
 
     impl SnapshotNative {
@@ -1665,6 +1759,9 @@ mod tests {
                 selection_reads: Arc::default(),
                 hit_after_scroll: None,
                 scrolls: Arc::default(),
+                right_clicks: Arc::default(),
+                holds: Arc::default(),
+                input_capabilities: false,
             }
         }
     }
@@ -1692,6 +1789,18 @@ mod tests {
             } else {
                 Ok(())
             }
+        }
+
+        fn supports_secondary_press(&self) -> bool {
+            self.input_capabilities
+        }
+
+        fn supports_pointer_modifiers(&self) -> bool {
+            self.input_capabilities
+        }
+
+        fn supports_key_modifiers(&self) -> bool {
+            self.input_capabilities
         }
 
         fn hit_at(&self, at: Point<Points>) -> Result<Option<NodeId>, String> {
@@ -1783,6 +1892,16 @@ mod tests {
             {
                 *self.focused.lock().unwrap() = Some(3);
             }
+        }
+
+        fn right_click(&self, at: Point<Points>) -> Result<(), String> {
+            self.right_clicks.lock().unwrap().push(at);
+            Ok(())
+        }
+
+        fn hold_keys(&self, keys: &str, down: bool) -> Result<(), String> {
+            self.holds.lock().unwrap().push((keys.to_owned(), down));
+            Ok(())
         }
 
         fn long_press(&self, _: Point<Points>, _: std::time::Duration) {}
@@ -2080,6 +2199,8 @@ mod tests {
                     y: None,
                     within: None,
                     expect_fingerprint: None,
+                    button: gpui_agent::PressButton::Primary,
+                    modifiers: Vec::new(),
                 })
                 .unwrap_err();
             assert!(!error.is_empty(), "{target}");
@@ -2300,7 +2421,7 @@ mod tests {
             for word in ["cut", "copy"] {
                 let reply = format!(
                     "{:?}",
-                    host.dispatch(&Op::click(&format!("system-text-menu-{word}")))
+                    host.dispatch(&Op::click(format!("system-text-menu-{word}")))
                 );
                 assert!(
                     reply.contains("the field is masked"),
@@ -2661,6 +2782,8 @@ mod tests {
             y: None,
             within: None,
             expect_fingerprint: None,
+            button: gpui_agent::PressButton::Primary,
+            modifiers: Vec::new(),
         })
         .unwrap();
 
@@ -2702,6 +2825,8 @@ mod tests {
                 y: None,
                 within: None,
                 expect_fingerprint: None,
+                button: gpui_agent::PressButton::Primary,
+                modifiers: Vec::new(),
             })
             .unwrap();
 
@@ -2711,12 +2836,7 @@ mod tests {
 
     /// A host whose input `visible` (node 3, inside the scroller 42) sits under a cover (9) until one scroll, or under it
     /// for good when `clears` is false: it, and the scrolls made.
-    fn input_under_a_cover(
-        clears: bool,
-    ) -> (
-        NshAgentHost,
-        Arc<std::sync::Mutex<Vec<(Point<Points>, Point<Points>)>>>,
-    ) {
+    fn input_under_a_cover(clears: bool) -> InputUnderCoverFixture {
         let mut nodes = sample_nodes();
         let visible = nodes.iter_mut().find(|node| node.id == 3).unwrap();
         visible.enabled = true;
@@ -2835,6 +2955,8 @@ mod tests {
             y: None,
             within: Some(gpui_agent::protocol::PointOffset { x, y }),
             expect_fingerprint: None,
+            button: gpui_agent::PressButton::Primary,
+            modifiers: Vec::new(),
         }
     }
 
@@ -2859,6 +2981,108 @@ mod tests {
         let error = host.dispatch(&press_within(None, 2.0, 3.0)).unwrap_err();
         assert!(error.contains("needs a target"), "{error}");
         assert!(presses.lock().unwrap().is_empty());
+    }
+
+    /// A host whose `visible` node takes context-menu presses on a capable
+    /// fake backend: it and the recorded right clicks / modifier holds.
+    fn secondary_capable_host() -> SecondaryCapableFixture {
+        let mut nodes = sample_nodes();
+        let visible = nodes.iter_mut().find(|node| node.id == 3).unwrap();
+        visible.enabled = true;
+        visible.context_menu = true;
+        let mut native = SnapshotNative::new(true, None, false);
+        native.input_capabilities = true;
+        let right_clicks = native.right_clicks.clone();
+        let holds = native.holds.clone();
+        let keys = native.keys.clone();
+        let host =
+            snapshot_host_with_native(SnapshotScene(Ok(nodes), 1, Default::default()), native);
+        (host, right_clicks, holds, keys)
+    }
+
+    #[test]
+    fn hello_lists_new_input_features_only_when_the_backend_supports_both_halves() {
+        let host = snapshot_host_with_native(
+            SnapshotScene(Ok(sample_nodes()), 1, Default::default()),
+            SnapshotNative::new(true, None, false),
+        );
+        let hello = host.hello();
+        assert!(!hello.features.iter().any(|name| name == "secondary_press"));
+        assert!(!hello.features.iter().any(|name| name == "modifiers"));
+
+        let (host, ..) = secondary_capable_host();
+        let hello = host.hello();
+        for feature in ["secondary_press", "modifiers"] {
+            assert!(hello.features.iter().any(|name| name == feature));
+        }
+    }
+
+    #[test]
+    fn shaped_presses_and_keys_reach_their_native_paths_without_field_loss() {
+        let (mut host, right_clicks, holds, keys) = secondary_capable_host();
+        host.dispatch(&Op::Press {
+            target: Some("visible".into()),
+            x: None,
+            y: None,
+            within: None,
+            expect_fingerprint: None,
+            button: gpui_agent::PressButton::Secondary,
+            modifiers: vec![
+                gpui_agent::KeyModifier::Shift,
+                gpui_agent::KeyModifier::Ctrl,
+            ],
+        })
+        .unwrap();
+        assert_eq!(right_clicks.lock().unwrap().len(), 1);
+        assert_eq!(
+            *holds.lock().unwrap(),
+            vec![
+                ("ctrl+shift".to_string(), true),
+                ("ctrl+shift".to_string(), false)
+            ]
+        );
+
+        host.dispatch(&Op::Key {
+            target: "visible".into(),
+            key: "a".into(),
+            delivery: gpui_agent::DeliveryMode::Semantic,
+            modifiers: vec![gpui_agent::KeyModifier::Ctrl],
+            expect_fingerprint: None,
+        })
+        .unwrap();
+        assert_eq!(
+            keys.lock().unwrap().last().map(String::as_str),
+            Some("ctrl+a")
+        );
+
+        let error = host
+            .dispatch(&Op::Key {
+                target: "visible".into(),
+                key: "ctrl+a".into(),
+                delivery: gpui_agent::DeliveryMode::Semantic,
+                modifiers: vec![gpui_agent::KeyModifier::Shift],
+                expect_fingerprint: None,
+            })
+            .unwrap_err();
+        assert!(error.contains("already has modifiers"), "{error}");
+    }
+
+    #[test]
+    fn legacy_invoke_cannot_smuggle_shaped_press_fields() {
+        let (mut host, right_clicks, ..) = secondary_capable_host();
+        for args in [
+            serde_json::json!({"target":"visible","button":"secondary"}),
+            serde_json::json!({"target":"visible","modifiers":["ctrl"]}),
+        ] {
+            let error = host
+                .dispatch(&Op::Invoke {
+                    name: "press".into(),
+                    args,
+                })
+                .unwrap_err();
+            assert!(error.contains("cannot carry"), "{error}");
+        }
+        assert!(right_clicks.lock().unwrap().is_empty());
     }
 
     #[test]

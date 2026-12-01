@@ -57,6 +57,8 @@ pub(crate) struct WebNative {
     /// a test's agent keeps the trait's defaults, as before.
     agent: bool,
     failure: Mutex<Option<String>>,
+    /// CDP modifier bits currently held for pointer input.
+    held_modifiers: Mutex<u32>,
 }
 
 pub(crate) struct WebScene {
@@ -216,6 +218,7 @@ impl WebNative {
             server,
             agent,
             failure: Mutex::new(None),
+            held_modifiers: Mutex::new(0),
         }
     }
 
@@ -247,6 +250,8 @@ impl WebNative {
                 "button": if kind == "mouseMoved" && buttons == 0 { "none" } else { "left" },
                 "buttons": buttons,
                 "clickCount": 1,
+                "modifiers": self.held_modifiers(),
+
             }),
         );
     }
@@ -256,6 +261,24 @@ impl WebNative {
         self.mouse("mousePressed", at, 1);
         std::thread::sleep(hold);
         self.mouse("mouseReleased", at, 0);
+    }
+
+    fn held_modifiers(&self) -> u32 {
+        *self
+            .held_modifiers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// One named modifier as its CDP key event and modifier bit.
+    fn modifier_key(name: &str) -> Result<(&'static str, &'static str, u32, u32), String> {
+        match name {
+            "ctrl" => Ok(("Control", "ControlLeft", 17, CTRL)),
+            "shift" => Ok(("Shift", "ShiftLeft", 16, SHIFT)),
+            "alt" => Ok(("Alt", "AltLeft", 18, ALT)),
+            "cmd" => Ok(("Meta", "MetaLeft", 91, META)),
+            _ => Err(format!("{name:?} is not a holdable modifier key")),
+        }
     }
 
     /// A key's press and release. `commands` are the editing commands the
@@ -437,6 +460,8 @@ impl Native for WebNative {
                     "button": "right",
                     "buttons": if kind == "mousePressed" { 2 } else { 0 },
                     "clickCount": 1,
+                    "modifiers": self.held_modifiers(),
+
                 }),
             );
         }
@@ -482,6 +507,44 @@ impl Native for WebNative {
             &[],
             unmodified.as_deref().map(|c| (key.as_str(), c)),
         );
+        Ok(())
+    }
+
+    fn hold_keys(&self, keys: &str, down: bool) -> Result<(), String> {
+        // Validate the complete chord before any transition, so one unknown
+        // key never leaves an earlier key held.
+        let names: Vec<&str> = keys.split('+').filter(|name| !name.is_empty()).collect();
+        if names.is_empty() {
+            return Err("hold_keys needs modifier key names".into());
+        }
+        let keys = names
+            .iter()
+            .map(|name| Self::modifier_key(name))
+            .collect::<Result<Vec<_>, _>>()?;
+        for (key, code, vk, bit) in keys {
+            let modifiers = {
+                let mut held = self
+                    .held_modifiers
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                if down {
+                    *held |= bit;
+                } else {
+                    *held &= !bit;
+                }
+                *held
+            };
+            self.page.call(
+                "Input.dispatchKeyEvent",
+                json!({
+                    "type": if down { "rawKeyDown" } else { "keyUp" },
+                    "key": key,
+                    "code": code,
+                    "windowsVirtualKeyCode": vk,
+                    "modifiers": modifiers,
+                }),
+            )?;
+        }
         Ok(())
     }
 
@@ -639,6 +702,18 @@ impl nsh_agent_actions::StrictNative for WebNative {
     /// A GPUI agent's page reports its focus ([`Native::focused`]): `None` there means nothing has it, so a press that
     /// leaves nothing focused is refused. A test's agent keeps the default, as its other strict answers do.
     fn focus_known(&self) -> bool {
+        self.agent
+    }
+
+    fn supports_secondary_press(&self) -> bool {
+        self.agent
+    }
+
+    fn supports_pointer_modifiers(&self) -> bool {
+        self.agent
+    }
+
+    fn supports_key_modifiers(&self) -> bool {
         self.agent
     }
 
