@@ -307,6 +307,19 @@ struct TargetGeometry {
     synthetic: bool,
 }
 
+/// What a targeted input had selected before a copy or cut, when the platform
+/// reports input selections.
+enum CopiedSelection {
+    /// Selection could not be queried, or the copy is not from an input (e.g.
+    /// selectable non-input text), so a clipboard generation advance suffices.
+    Unknown,
+    /// The input had an empty or out-of-range selection (nothing to copy), so
+    /// a generation advance cannot be this agent's write.
+    EmptyOrInvalid,
+    /// The non-empty selected substring expected on the clipboard.
+    Text(String),
+}
+
 #[derive(Clone, Copy)]
 enum PointActionability {
     Any,
@@ -1278,14 +1291,14 @@ impl Agent {
         // not a rule): refused on the field the menu is over, else the
         // focused one.
         let copying = matches!(word, "cut" | "copy");
-        let field = menu.field.or_else(|| self.native.focused());
-        let nodes = if copying && field.is_some() {
+        let mask_target = menu.field.or_else(|| self.native.focused());
+        let nodes = if copying && mask_target.is_some() {
             Some(self.scene.semantic_tree()?)
         } else {
             None
         };
         if copying
-            && let (Some(field), Some(nodes)) = (field, nodes.as_deref())
+            && let (Some(field), Some(nodes)) = (mask_target, nodes.as_deref())
             && is_masked(nodes, field)
         {
             return Err(format!(
@@ -1305,13 +1318,16 @@ impl Agent {
         let before = copying
             .then(|| self.native.clipboard_generation())
             .flatten();
+        // Only check an input's selection when the menu actually belongs to
+        // that field: an `EDIT` menu over selectable non-input text has
+        // `menu.field == None` and must not inspect an unrelated focused input.
         let selected = if before.is_some()
-            && let (Some(field), Some(nodes)) = (field, nodes.as_deref())
+            && let (Some(field), Some(nodes)) = (menu.field, nodes.as_deref())
             && let Some(node) = nodes.iter().find(|node| node.id == field && node.input)
         {
             self.selected_input_text(node, field)
         } else {
-            None
+            CopiedSelection::Unknown
         };
         self.native.press_text_menu_item(word)?;
         self.record_copied_clip(copying, before, selected);
@@ -2053,36 +2069,30 @@ impl Agent {
         let selected = if before.is_some() && node.input {
             self.selected_input_text(node, id)
         } else {
-            None
+            CopiedSelection::Unknown
         };
         self.native.press_keys(keys)?;
         self.record_copied_clip(copying, before, selected);
         self.settled()
     }
 
-    fn selected_input_text(&self, node: &SemanticNode, id: NodeId) -> Option<Option<String>> {
-        let &(start, end) = self.native.input_selections(&[id]).get(&id)?;
+    fn selected_input_text(&self, node: &SemanticNode, id: NodeId) -> CopiedSelection {
+        let Some(&(start, end)) = self.native.input_selections(&[id]).get(&id) else {
+            return CopiedSelection::Unknown;
+        };
         let native_text = self.native.input_text(id);
-        let value = native_text
-            .as_deref()
-            .filter(|text| !text.is_empty())
-            .or(node.value.as_deref())
-            .or(native_text.as_deref());
-        Some(value.and_then(|value| utf16_slice(value, start, end)))
+        let value = native_text.as_deref().or(node.value.as_deref());
+        match value.and_then(|value| utf16_slice(value, start, end)) {
+            Some(text) if !text.is_empty() => CopiedSelection::Text(text),
+            _ => CopiedSelection::EmptyOrInvalid,
+        }
     }
 
-    fn record_copied_clip(
-        &self,
-        copying: bool,
-        before: Option<u64>,
-        selected: Option<Option<String>>,
-    ) {
+    fn record_copied_clip(&self, copying: bool, before: Option<u64>, selected: CopiedSelection) {
         let clip_is_selection = match selected {
-            None => true,
-            Some(None) => false,
-            Some(Some(text)) => {
-                !text.is_empty() && self.native.clipboard_text_is(&text) != Some(false)
-            }
+            CopiedSelection::Unknown => true,
+            CopiedSelection::EmptyOrInvalid => false,
+            CopiedSelection::Text(text) => self.native.clipboard_text_is(&text) != Some(false),
         };
         if copying
             && clip_is_selection

@@ -565,6 +565,14 @@ fn input_selections_clipboard_and_text_menu(model: Arc<Model>, surface_key: u64,
     let lifted = node(&model, "lifted-field");
     let masked = node(&model, "masked-field");
 
+    // Verify pasteboard helpers run cleanly directly on the main thread without deadlocking.
+    let main_thread_native = MacStrictNative::new(surface_key, Arc::new(AtomicBool::new(true)));
+    assert!(main_thread_native.clipboard_generation().is_some());
+    assert_eq!(
+        main_thread_native.clipboard_text_is("__nsh_gpui_agent_nonexistent_sentinel__"),
+        Some(false)
+    );
+
     let strict_model = model.clone();
     worker(move || {
         let native = Box::new(MacStrictNative::new(
