@@ -1,0 +1,42 @@
+{
+  "v": 2,
+  "id": "1",
+  "ok": true,
+  "hello": {
+    "protocol": 2,
+    "app": "Native Shell",
+    "platform": "mobile",
+    "os": "ios",
+    "ready": true,
+    "deliveries": [
+      "semantic"
+    ],
+    "auth": "required",
+    "executable": "nsh-ios-host",
+    "features": [
+      "press",
+      "scroll",
+      "drag",
+      "swipe",
+      "long_press",
+      "system.back",
+      "software_keyboard",
+      "paste",
+      "press_within",
+      "assert_states",
+      "snapshot_since",
+      "snapshot_compact",
+      "expect_fingerprint",
+      "secret_redaction",
+      "screenshot_inline"
+    ],
+    "framework": "nsh",
+    "device": {
+      "form_factor": "phone",
+      "width": 402.0,
+      "height": 874.0,
+      "orientation": "portrait",
+      "input": "trusted"
+    }
+  }
+}

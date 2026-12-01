@@ -1,0 +1,8 @@
+{
+  "delivery_status": "not_delivered",
+  "error": "unsupported_op: this host speaks wire protocol 2 and does not list `modifiers` in hello.features; `modifiers` requires gpui-agent 0.5.0 or another host advertising it (a pre-feature host would ignore `modifiers` and deliver the bare input)",
+  "error_code": "unsupported_op",
+  "hint": "check hello.features; this host does not offer the operation",
+  "ok": false
+}
+error: unsupported_op: this host speaks wire protocol 2 and does not list `modifiers` in hello.features; `modifiers` requires gpui-agent 0.5.0 or another host advertising it (a pre-feature host would ignore `modifiers` and deliver the bare input)
