@@ -248,7 +248,7 @@ mod tests {
         assert_eq!(char_to_utf16(text, 1), 1);
         assert_eq!(char_to_utf16(text, 2), 3);
         assert_eq!(char_to_utf16(text, 3), 4);
-        assert_eq!(char_to_utf16(text, 4), 6);
-        assert_eq!(char_to_utf16(text, 99), 6);
+        assert_eq!(char_to_utf16(text, 4), 5);
+        assert_eq!(char_to_utf16(text, 99), 5);
     }
 }

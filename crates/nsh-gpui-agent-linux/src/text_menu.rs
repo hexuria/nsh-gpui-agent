@@ -358,10 +358,9 @@ fn input_items(entries: &[MenuEntry], state: InputMenuState, masked: bool) -> Ve
         .filter_map(|entry| {
             let action = entry.action.as_deref();
             if let Some(action) = action
-                && fixed_word(action).is_some()
+                && let Some(word) = fixed_word(action)
             {
-                return input_fixed_enabled(action, state)
-                    .then(|| fixed_word(action).expect("checked above").to_owned());
+                return input_fixed_enabled(action, state).then(|| word.to_owned());
             }
             if action == Some("misc.insert-emoji") && !state.insert_emoji {
                 return None;

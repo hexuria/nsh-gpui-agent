@@ -161,7 +161,9 @@ uses a process-local counter advanced by GDK's clipboard `changed` signal togeth
 observer cannot be installed the platform honestly reports that it cannot prove ownership. Simulated secondary clicks
 need the companion NSH integration-branch change that invokes GTK's public `menu.popup` action for text fields; without
 that revision, real user-opened and NSH selectable-text menus are still observed, but an agent's simulated right-click
-cannot open GTK's input menu.
+cannot open GTK's input menu. GMenu models do not expose the enabled state of arbitrary rows, so nonstandard rows are
+reported only as `other`; whether the fixed editing rows are reported is derived from the input's selection, editable
+state, text and clipboard formats instead.
 
 The Linux move was exercised under Xvfb with the same buwiz gallery source and fresh app storage on both hosts:
 hello, snapshots, click, typing/Backspace (including native focus preservation), rejected F12, menu shortcut,
