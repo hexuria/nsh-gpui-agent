@@ -13,7 +13,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use nsh_agent_actions::{Agent, NATIVE_KEYBINDING_UNSUPPORTED, SemanticKeybinding, StrictNative};
+use nsh_agent_actions::{
+    Agent, NATIVE_KEYBINDING_UNSUPPORTED, SemanticKeybinding, StrictNative, TextMenu,
+};
 use nsh_core::{
     NodeId,
     desktop::{MenuAction, MenuItem, MenuRole, WindowState},
@@ -232,6 +234,65 @@ impl StrictNative for WindowsNative {
         .unwrap_or_else(|| Err("the window is gone".to_owned()))
     }
 
+    fn text_menu(&self) -> Option<TextMenu> {
+        if !self.available() || self.native.system_menu_open() {
+            return None;
+        }
+        self.on_main(|surface| surface.edit_menu().map(text_menu_projection))
+            .flatten()
+    }
+
+    fn press_text_menu_item(&self, word: &str) -> Result<(), String> {
+        let Some(role) = pressable_role(word) else {
+            return Err(format!("`{word}` is not pressed"));
+        };
+        if !self.available() {
+            return Err("the window is gone".to_owned());
+        }
+        if self.native.system_menu_open() {
+            return Err("no text menu shows".to_owned());
+        }
+        self.on_main(move |surface| {
+            let menu = surface
+                .edit_menu()
+                .ok_or_else(|| "no text menu shows".to_owned())?;
+            if menu.secure && matches!(role, MenuRole::Cut | MenuRole::Copy) {
+                return Err(format!("`{word}` is refused in a masked text field"));
+            }
+            let Some(item) = menu.items.iter().find(|item| item.role == Some(role)) else {
+                return Err(format!("the text menu has no `{word}`"));
+            };
+            if !item.enabled {
+                return Err(format!("`{word}` is disabled in the text menu"));
+            }
+            surface.press_edit_menu_role(role)
+        })
+        .unwrap_or_else(|| Err("the window is gone".to_owned()))
+    }
+
+    fn clipboard_generation(&self) -> Option<u64> {
+        self.on_main(|surface| surface.clipboard_generation())
+            .flatten()
+    }
+
+    fn clipboard_text_is(&self, text: &str) -> Option<bool> {
+        let text = text.to_owned();
+        self.on_main(move |surface| surface.clipboard_text_is(&text))
+    }
+
+    fn input_selections(&self, ids: &[NodeId]) -> std::collections::HashMap<NodeId, (u32, u32)> {
+        if ids.is_empty() || !self.available() {
+            return std::collections::HashMap::new();
+        }
+        let ids = ids.to_vec();
+        self.on_main(move |surface| {
+            ids.iter()
+                .filter_map(|id| surface.input_selection(*id).map(|range| (*id, range)))
+                .collect()
+        })
+        .unwrap_or_default()
+    }
+
     fn fire_menu_keybinding(&self, binding: &SemanticKeybinding) -> Result<(), String> {
         let binding = binding.clone();
         self.on_main(move |surface| {
@@ -344,7 +405,17 @@ impl Native for WindowsNative {
         self.native.choose_menu_item(path)
     }
     fn close_menu(&self) -> Result<(), String> {
-        self.native.close_menu()
+        let result = self.native.close_menu();
+        if result.is_ok() {
+            return result;
+        }
+        if self
+            .on_main(|surface| surface.close_edit_menu())
+            .unwrap_or(false)
+        {
+            return Ok(());
+        }
+        result
     }
     fn system_menu_open(&self) -> bool {
         self.native.system_menu_open()
@@ -416,6 +487,53 @@ impl Native for WindowsNative {
     fn drop_at(&self, at: Point<Points>) -> Result<(), String> {
         self.native.drop_at(at)
     }
+}
+
+/// The fixed word a platform edit-menu role projects to. Custom rows and
+/// roles outside the contract's fixed vocabulary are `other`, never titles.
+fn role_word(role: Option<MenuRole>) -> &'static str {
+    match role {
+        Some(MenuRole::Cut) => "cut",
+        Some(MenuRole::Copy) => "copy",
+        Some(MenuRole::Paste) => "paste",
+        Some(MenuRole::SelectAll) => "select-all",
+        _ => "other",
+    }
+}
+
+/// The Win32 menu role pressed for one of the contract's fixed item words.
+fn pressable_role(word: &str) -> Option<MenuRole> {
+    if !TextMenu::pressable(word) {
+        return None;
+    }
+    Some(match word {
+        "cut" => MenuRole::Cut,
+        "copy" => MenuRole::Copy,
+        "paste" => MenuRole::Paste,
+        "select-all" => MenuRole::SelectAll,
+        _ => return None,
+    })
+}
+
+/// Projects the upstream Win32 menu snapshot into the strict contract.
+/// Masked inputs expose no items, and disabled rows are omitted so they are
+/// never advertised as pressable.
+fn text_menu_projection(menu: nsh_platform_windows::DevEditMenu) -> TextMenu {
+    let (kind, field) = match menu.input {
+        Some(input) if menu.selection => (TextMenu::SELECTION, Some(input)),
+        Some(input) => (TextMenu::INSERTION, Some(input)),
+        None => (TextMenu::EDIT, None),
+    };
+    let items = if menu.secure {
+        Vec::new()
+    } else {
+        menu.items
+            .iter()
+            .filter(|item| item.enabled)
+            .map(|item| role_word(item.role).to_owned())
+            .collect()
+    };
+    TextMenu::new(kind, field, items).expect("the menu kind is one of the fixed contract kinds")
 }
 
 fn require_node(model: &Model, id: NodeId) -> Result<(), String> {
@@ -523,6 +641,95 @@ fn resolve_menu_keybinding(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edit_menu_roles_project_only_fixed_words() {
+        assert_eq!(role_word(Some(MenuRole::Cut)), "cut");
+        assert_eq!(role_word(Some(MenuRole::Copy)), "copy");
+        assert_eq!(role_word(Some(MenuRole::Paste)), "paste");
+        assert_eq!(role_word(Some(MenuRole::SelectAll)), "select-all");
+        assert_eq!(role_word(Some(MenuRole::Undo)), "other");
+        assert_eq!(role_word(None), "other");
+    }
+
+    #[test]
+    fn only_fixed_pressable_words_have_menu_roles() {
+        assert_eq!(pressable_role("cut"), Some(MenuRole::Cut));
+        assert_eq!(pressable_role("copy"), Some(MenuRole::Copy));
+        assert_eq!(pressable_role("paste"), Some(MenuRole::Paste));
+        assert_eq!(pressable_role("select-all"), Some(MenuRole::SelectAll));
+        assert_eq!(pressable_role("other"), None);
+        assert_eq!(pressable_role("delete"), None);
+    }
+
+    fn edit_menu(
+        input: Option<NodeId>,
+        selection: bool,
+        secure: bool,
+        items: &[(Option<MenuRole>, bool)],
+    ) -> nsh_platform_windows::DevEditMenu {
+        nsh_platform_windows::DevEditMenu {
+            input,
+            selection,
+            secure,
+            items: items
+                .iter()
+                .map(|(role, enabled)| nsh_platform_windows::DevEditMenuItem {
+                    role: *role,
+                    enabled: *enabled,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn edit_menu_projection_classifies_and_filters_items() {
+        let menu = edit_menu(
+            Some(7),
+            true,
+            false,
+            &[
+                (Some(MenuRole::Undo), true),
+                (Some(MenuRole::Cut), true),
+                (Some(MenuRole::Copy), false),
+                (Some(MenuRole::Paste), true),
+                (None, true),
+                (Some(MenuRole::SelectAll), true),
+            ],
+        );
+        let projected = text_menu_projection(menu);
+        assert_eq!(projected.kind, TextMenu::SELECTION);
+        assert_eq!(projected.field, Some(7));
+        assert_eq!(
+            projected.items,
+            vec!["other", "cut", "paste", "other", "select-all"]
+        );
+
+        let menu = edit_menu(Some(7), false, false, &[(Some(MenuRole::Paste), true)]);
+        let projected = text_menu_projection(menu);
+        assert_eq!(projected.kind, TextMenu::INSERTION);
+        assert_eq!(projected.field, Some(7));
+
+        let menu = edit_menu(None, false, false, &[(Some(MenuRole::Copy), true)]);
+        let projected = text_menu_projection(menu);
+        assert_eq!(projected.kind, TextMenu::EDIT);
+        assert_eq!(projected.field, None);
+    }
+
+    #[test]
+    fn secure_edit_menus_project_no_items() {
+        let menu = edit_menu(
+            Some(9),
+            true,
+            true,
+            &[
+                (Some(MenuRole::Cut), true),
+                (Some(MenuRole::Copy), true),
+                (Some(MenuRole::Paste), true),
+            ],
+        );
+        assert!(text_menu_projection(menu).items.is_empty());
+    }
 
     #[test]
     fn focus_requires_a_mounted_node() {

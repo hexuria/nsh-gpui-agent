@@ -527,6 +527,15 @@ selection change (`delivered_unverified`). The menu confirmation and typed form 
 Resizing requested **1000×700** but produced **1000×731**. The host delegates resize to NSH's existing native
 driver; `buwiz`'s client-area correction was not moved.
 
+The strict Windows adapter also exposes NSH-owned Win32 edit menus. Input menus are `selection` or `insertion`
+menus with the owning input node; selectable-text menus are `edit` menus. Only the fixed roles `cut`, `copy`,
+`paste` and `select-all` project to those words; Undo, Delete and app-supplied rows project as `other`, and item
+labels are never exposed. Disabled rows are omitted from snapshots and refused if pressed. Password/PIN inputs
+expose no items, and cut/copy through the menu are refused there. Clipboard ownership uses Windows'
+`GetClipboardSequenceNumber`; clipboard text is compared inside the platform process and never returned to the
+agent. Input selections are ordered UTF-16 `(start, end)` offsets read in one UI-thread hop. Closing a menu first
+uses NSH's application-menu path and then falls back to the tracked edit menu.
+
 Build the host from `crates/nsh-gpui-agent-windows` and place it in a runtime root. From this repository, in
 PowerShell:
 
