@@ -12,7 +12,7 @@ use nsh_platform_linux::{
     gtk4::{self as gtk, gio, glib, prelude::*},
 };
 
-use crate::text_input_probe::{Editor, find_editor};
+use crate::text_input_probe::Editor;
 
 const MAX_MENU_DEPTH: usize = 32;
 
@@ -268,14 +268,14 @@ fn flatten_menu_model_depth(model: &gio::MenuModel, depth: usize, out: &mut Vec<
     }
 }
 
-fn menu_action(model: &gio::MenuModel, index: i32) -> Option<String> {
+fn menu_string_attribute(model: &gio::MenuModel, index: i32, attribute: &str) -> Option<String> {
     model
-        .item_attribute_value(
-            index,
-            gio::MENU_ATTRIBUTE_ACTION,
-            Some(glib::VariantTy::STRING),
-        )
+        .item_attribute_value(index, attribute, Some(glib::VariantTy::STRING))
         .and_then(|value| value.str().map(str::to_owned))
+}
+
+fn menu_action(model: &gio::MenuModel, index: i32) -> Option<String> {
+    menu_string_attribute(model, index, gio::MENU_ATTRIBUTE_ACTION)
 }
 
 fn model_has_nshpopup_action(model: &gio::MenuModel) -> bool {
@@ -288,7 +288,10 @@ fn model_has_nshpopup_action_depth(model: &gio::MenuModel, depth: usize) -> bool
     }
     for index in 0..model.n_items() {
         let action = menu_action(model, index);
-        if action.as_deref().is_some_and(is_nshpopup_action) {
+        let submenu_action = menu_string_attribute(model, index, "submenu-action");
+        if action.as_deref().is_some_and(is_nshpopup_action)
+            || submenu_action.as_deref().is_some_and(is_nshpopup_action)
+        {
             return true;
         }
         for link in [gio::MENU_LINK_SECTION, gio::MENU_LINK_SUBMENU] {
@@ -480,7 +483,7 @@ mod tests {
         submenu.append(Some("d"), Some("selection-menu.item-2"));
         menu.append_submenu(Some("more"), &submenu);
 
-        let flattened = flatten_menu_model(&menu);
+        let flattened = flatten_menu_model(menu.upcast_ref());
         assert_eq!(
             flattened,
             vec![
@@ -500,10 +503,20 @@ mod tests {
         submenu.append(Some("item"), Some("nshpopup.item-3"));
         section.append_submenu(Some("more"), &submenu);
         menu.append_section(None, &section);
-        assert!(model_has_nshpopup_action(&menu));
+        assert!(model_has_nshpopup_action(menu.upcast_ref()));
         assert!(is_nshpopup_action("nshpopup.item-0"));
         assert!(is_nshpopup_action("nshpopup"));
         assert!(!is_nshpopup_action("popup.item"));
+    }
+
+    #[test]
+    fn nshpopup_submenu_actions_are_found() {
+        let menu = gio::Menu::new();
+        let submenu = gio::Menu::new();
+        let item = gio::MenuItem::new_submenu(Some("more"), &submenu);
+        item.set_attribute_value("submenu-action", Some(&"nshpopup.submenu-1".to_variant()));
+        menu.append_item(&item);
+        assert!(model_has_nshpopup_action(menu.upcast_ref()));
     }
 
     #[test]
