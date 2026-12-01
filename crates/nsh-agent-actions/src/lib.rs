@@ -249,20 +249,12 @@ impl PressOptions {
     pub fn new(button: PressButton, modifiers: Vec<KeyModifier>) -> Self {
         Self { button, modifiers }
     }
-
-    /// Whether this is the pre-feature unmodified primary press.
-    pub fn is_plain(&self) -> bool {
-        self.button == PressButton::Primary && self.modifiers.is_empty()
-    }
 }
 
 /// The modifiers as a `hold_keys` chord in `nsh/keymap`'s canonical order
 /// (`ctrl+alt+shift+cmd`). Repeats are dropped: holding a key twice is the
 /// same physical state, while the wire rejects them before this point.
 pub fn modifier_hold_chord(modifiers: &[KeyModifier]) -> String {
-    let mut ordered = modifiers.to_vec();
-    ordered.sort_unstable();
-    ordered.dedup();
     // `nsh/keymap` displays ctrl+alt+shift+cmd; the portable enum's wire
     // order differs, so order explicitly rather than relying on `Ord`.
     [
@@ -272,7 +264,7 @@ pub fn modifier_hold_chord(modifiers: &[KeyModifier]) -> String {
         KeyModifier::Cmd,
     ]
     .into_iter()
-    .filter(|modifier| ordered.contains(modifier))
+    .filter(|modifier| modifiers.contains(modifier))
     .map(KeyModifier::as_str)
     .collect::<Vec<_>>()
     .join("+")
@@ -321,6 +313,14 @@ enum PointActionability {
     Press,
     SecondaryPress,
     LongPress,
+}
+
+#[derive(Clone, Copy)]
+enum ActionProof {
+    None,
+    Primary(NodeId),
+    Secondary(NodeId),
+    LongPress(NodeId),
 }
 
 /// What the agent sees of a host's app beyond [`Scene`]: a semantic tree
@@ -726,12 +726,16 @@ fn input_target_node(
     Ok((input.id, input))
 }
 
-/// What a press on `target` goes to: itself when it is an input or
-/// pressable, else its nearest pressable ancestor (`None`: nothing takes it).
-/// The walk ends at a modal's root: a modal is a layer of its own, so a
-/// press inside it never goes to a pressable view its logical parent is in.
-fn press_owner(nodes: &[SemanticNode], target: &SemanticNode) -> Option<NodeId> {
-    if target.input || target.pressable {
+/// Walks from `target` up through its ancestors, stopping at a modal root,
+/// returning the first node accepted by `matches_target` (for `target`
+/// itself) or `matches_ancestor` (for ancestors).
+fn ancestor_owner(
+    nodes: &[SemanticNode],
+    target: &SemanticNode,
+    matches_target: impl Fn(&SemanticNode) -> bool,
+    matches_ancestor: impl Fn(&SemanticNode) -> bool,
+) -> Option<NodeId> {
+    if matches_target(target) {
         return Some(target.id);
     }
     if target.modal {
@@ -740,7 +744,7 @@ fn press_owner(nodes: &[SemanticNode], target: &SemanticNode) -> Option<NodeId> 
     let mut parent = target.parent;
     while let Some(parent_id) = parent {
         let ancestor = nodes.iter().find(|node| node.id == parent_id)?;
-        if ancestor.pressable {
+        if matches_ancestor(ancestor) {
             return Some(ancestor.id);
         }
         if ancestor.modal {
@@ -751,29 +755,72 @@ fn press_owner(nodes: &[SemanticNode], target: &SemanticNode) -> Option<NodeId> 
     None
 }
 
+/// What a press on `target` goes to: itself when it is an input or
+/// pressable, else its nearest pressable ancestor (`None`: nothing takes it).
+/// The walk ends at a modal's root: a modal is a layer of its own, so a
+/// press inside it never goes to a pressable view its logical parent is in.
+fn press_owner(nodes: &[SemanticNode], target: &SemanticNode) -> Option<NodeId> {
+    ancestor_owner(
+        nodes,
+        target,
+        |node| node.input || node.pressable,
+        |node| node.pressable,
+    )
+}
+
 /// What a secondary press on `target` goes to: an input itself (the
 /// platform's text menu is its secondary response), itself or its nearest
 /// ancestor listening to `onContextMenu` (`None`: nothing takes it). The
 /// walk ends at a modal root for the same reason a primary press does.
 fn context_menu_owner(nodes: &[SemanticNode], target: &SemanticNode) -> Option<NodeId> {
-    if target.input || target.context_menu {
-        return Some(target.id);
+    let takes = |node: &SemanticNode| node.input || node.context_menu;
+    ancestor_owner(nodes, target, takes, takes)
+}
+
+/// Resolves the actionability proof required to press `target` with `button`.
+fn press_action_proof(
+    nodes: &[SemanticNode],
+    target: &SemanticNode,
+    button: PressButton,
+    selector: &str,
+) -> Result<ActionProof, String> {
+    match button {
+        PressButton::Primary => press_owner(nodes, target)
+            .map(ActionProof::Primary)
+            .ok_or_else(|| format!("`{selector}` is not pressable")),
+        PressButton::Secondary => context_menu_owner(nodes, target)
+            .map(ActionProof::Secondary)
+            .ok_or_else(|| format!("`{selector}` has no context-menu receiver")),
     }
-    if target.modal {
-        return None;
-    }
-    let mut parent = target.parent;
-    while let Some(parent_id) = parent {
-        let ancestor = nodes.iter().find(|node| node.id == parent_id)?;
-        if ancestor.input || ancestor.context_menu {
-            return Some(ancestor.id);
+}
+
+/// Whether `hit` (or the semantic node it reports through) is `target_id`,
+/// sits inside it, or carries it inside (as a synthetic span's owner view does).
+fn semantic_hit_matches_target(
+    nodes: &[SemanticNode],
+    by_id: &std::collections::HashMap<NodeId, &SemanticNode>,
+    parents: &std::collections::HashMap<NodeId, Option<NodeId>>,
+    hit: NodeId,
+    target_id: NodeId,
+) -> bool {
+    let mut hit_node = Some(hit);
+    let semantic_hit = loop {
+        match hit_node {
+            None => break None,
+            Some(id) if by_id.contains_key(&id) => break Some(id),
+            Some(id) => {
+                hit_node = nodes
+                    .iter()
+                    .find(|node| node.hidden_descendants.contains(&id))
+                    .map(|node| node.id)
+                    .or_else(|| parents.get(&id).copied().flatten());
+            }
         }
-        if ancestor.modal {
-            return None;
-        }
-        parent = ancestor.parent;
-    }
-    None
+    };
+    semantic_hit.is_some_and(|hit_node| {
+        is_descendant_or_same(hit_node, target_id, parents)
+            || is_descendant_or_same(target_id, hit_node, parents)
+    })
 }
 
 /// Whether node `id` is a masked input (a password, a PIN).
@@ -1397,30 +1444,6 @@ impl Agent {
         self.settled()
     }
 
-    /// Proves a secondary press hit goes to `expected` before input. This
-    /// is deliberately separate from the primary press proof: a button can
-    /// take clicks without taking context-menu events, and vice versa.
-    fn check_secondary_receiver(
-        &self,
-        nodes: &[SemanticNode],
-        target: &SemanticNode,
-        expected: NodeId,
-        at: Point<Points>,
-    ) -> Result<(), String> {
-        let hit = self
-            .native
-            .hit_at(at)?
-            .ok_or("offscreen: coordinate has no native target")?;
-        if self.secondary_receiver_matches(nodes, hit, at, target, expected)? {
-            Ok(())
-        } else {
-            Err(format!(
-                "node {} does not take the secondary press at ({}, {})",
-                target.id, at.x.0, at.y.0
-            ))
-        }
-    }
-
     /// Clicks semantic node `id`, after native actionability is established.
     pub fn press_node(&self, id: NodeId) -> Result<(), String> {
         self.press_node_reporting_scrolls(id).map(|_| ())
@@ -1458,28 +1481,19 @@ impl Agent {
         if !target.enabled {
             return Err(format!("`{selector}` is disabled"));
         }
-        let owner = match options.button {
-            PressButton::Primary => press_owner(&nodes, target)
-                .ok_or_else(|| format!("`{selector}` is not pressable"))?,
-            PressButton::Secondary => context_menu_owner(&nodes, target)
-                .ok_or_else(|| format!("`{selector}` has no context-menu receiver"))?,
-        };
+        let proof = press_action_proof(&nodes, target, options.button, &selector)?;
         let selected = self.target_point(id, &selector)?;
         let geometry = self
             .target_geometry(target)
             .ok_or_else(|| format!("`{selector}` is offscreen (no native bounds)"))?;
-        let proof = (options.button == PressButton::Primary).then_some(owner);
         let (at, scrolled) = self.actionable_point_with_press_owner_scrolling_clear_count(
             id,
             geometry.owner,
             selected,
             &selector,
             proof,
-            target.input,
+            options.button == PressButton::Primary && target.input,
         )?;
-        if options.button == PressButton::Secondary {
-            self.check_secondary_receiver(&nodes, target, owner, at)?;
-        }
         self.dispatch_press_with_options(at, options)?;
         Ok(scrolled)
     }
@@ -1512,17 +1526,11 @@ impl Agent {
         if !target.enabled {
             return Err(format!("`{selector}` is disabled"));
         }
-        let owner = match options.button {
-            PressButton::Primary => press_owner(&nodes, target)
-                .ok_or_else(|| format!("`{selector}` is not pressable"))?,
-            PressButton::Secondary => context_menu_owner(&nodes, target)
-                .ok_or_else(|| format!("`{selector}` has no context-menu receiver"))?,
-        };
+        let proof = press_action_proof(&nodes, target, options.button, &selector)?;
         let geometry = self
             .target_geometry(target)
             .ok_or_else(|| format!("`{selector}` is offscreen (no native bounds)"))?;
         let at = point_within(geometry.bounds, within, &selector)?;
-        let proof = (options.button == PressButton::Primary).then_some(owner);
         let at = self.actionable_point_with_press_owner(
             id,
             geometry.owner,
@@ -1530,12 +1538,8 @@ impl Agent {
             &selector,
             proof,
             true,
-            false,
-            target.input,
+            options.button == PressButton::Primary && target.input,
         )?;
-        if options.button == PressButton::Secondary {
-            self.check_secondary_receiver(&nodes, target, owner, at)?;
-        }
         self.dispatch_press_with_options(at, options)
     }
 
@@ -1590,8 +1594,7 @@ impl Agent {
             geometry.owner,
             at,
             selector,
-            Some(id),
-            true,
+            ActionProof::LongPress(id),
             true,
             false,
         )?;
@@ -2395,7 +2398,7 @@ impl Agent {
             geometry.owner,
             at,
             &selector,
-            None,
+            ActionProof::None,
             true,
         )
         .map(|(point, _)| point)
@@ -2551,23 +2554,13 @@ impl Agent {
             return Err(format!("offscreen: coordinate is outside node {id}"));
         }
         let selector = format!("node {target}");
-        let at = if matches!(actionability, PointActionability::LongPress) {
-            self.actionable_point_with_press_owner(
-                target,
-                id,
-                at,
-                &selector,
-                Some(action_target),
-                true,
-                true,
-                false,
-            )?
-        } else {
-            self.explicit_actionable_point(target, id, at, &selector)?
+        let proof = match actionability {
+            PointActionability::LongPress => ActionProof::LongPress(action_target),
+            PointActionability::SecondaryPress => ActionProof::Secondary(action_target),
+            PointActionability::Press | PointActionability::Any => ActionProof::None,
         };
-        if matches!(actionability, PointActionability::SecondaryPress) {
-            self.check_secondary_receiver(&nodes, node, action_target, at)?;
-        }
+        let at =
+            self.actionable_point_with_press_owner(target, id, at, &selector, proof, true, false)?;
         Ok((action_target, at))
     }
 
@@ -2733,58 +2726,6 @@ impl Agent {
             current = parents.get(&id).copied().flatten();
         }
         None
-    }
-
-    /// Whether the secondary press hit-test resolution is exactly the
-    /// receiver `expected` on the target it was aimed at. As with a
-    /// primary press, sharing the receiver is not enough when the hit is a
-    /// covering sibling outside the target.
-    fn secondary_receiver_matches(
-        &self,
-        nodes: &[SemanticNode],
-        hit: NodeId,
-        at: Point<Points>,
-        target: &SemanticNode,
-        expected: NodeId,
-    ) -> Result<bool, String> {
-        let by_id: std::collections::HashMap<NodeId, &SemanticNode> =
-            nodes.iter().map(|node| (node.id, node)).collect();
-        let parents = mounted_parents(nodes);
-        let hidden_context_menu_owners: std::collections::HashMap<NodeId, NodeId> = nodes
-            .iter()
-            .flat_map(|node| node.hidden_context_menu_owners.iter().copied())
-            .collect();
-        let Some(receiver) = self.context_menu_receiver(
-            nodes,
-            &by_id,
-            &parents,
-            &hidden_context_menu_owners,
-            hit,
-            at,
-        ) else {
-            return Ok(false);
-        };
-        if receiver != expected {
-            return Ok(false);
-        }
-        let mut hit_node = Some(hit);
-        let semantic_hit = loop {
-            match hit_node {
-                None => break None,
-                Some(id) if by_id.contains_key(&id) => break Some(id),
-                Some(id) => {
-                    hit_node = nodes
-                        .iter()
-                        .find(|node| node.hidden_descendants.contains(&id))
-                        .map(|node| node.id)
-                        .or_else(|| parents.get(&id).copied().flatten());
-                }
-            }
-        };
-        Ok(semantic_hit.is_some_and(|hit_node| {
-            is_descendant_or_same(hit_node, target.id, &parents)
-                || is_descendant_or_same(target.id, hit_node, &parents)
-        }))
     }
 
     /// [`Agent::press_receiver`] for a hold: every receiver a long press
@@ -3016,8 +2957,7 @@ impl Agent {
             native_owner,
             fallback,
             selector,
-            None,
-            false,
+            ActionProof::None,
             false,
             false,
         )
@@ -3040,7 +2980,7 @@ impl Agent {
             native_owner,
             fallback,
             selector,
-            None,
+            ActionProof::None,
         )
     }
 
@@ -3052,14 +2992,14 @@ impl Agent {
         native_owner: NodeId,
         fallback: Point<Points>,
         selector: &str,
-        press_owner: Option<NodeId>,
+        proof: ActionProof,
     ) -> Result<Point<Points>, String> {
         self.actionable_point_with_press_owner_scrolling_clear_count(
             id,
             native_owner,
             fallback,
             selector,
-            press_owner,
+            proof,
             false,
         )
         .map(|(point, _)| point)
@@ -3073,7 +3013,7 @@ impl Agent {
         native_owner: NodeId,
         fallback: Point<Points>,
         selector: &str,
-        press_owner: Option<NodeId>,
+        proof: ActionProof,
         allow_input_overlay: bool,
     ) -> Result<(Point<Points>, usize), String> {
         let mut at = fallback;
@@ -3085,8 +3025,7 @@ impl Agent {
                 native_owner,
                 at,
                 selector,
-                press_owner,
-                false,
+                proof,
                 false,
                 allow_input_overlay,
             ) {
@@ -3154,9 +3093,8 @@ impl Agent {
             native_owner,
             at,
             selector,
-            None,
+            ActionProof::None,
             true,
-            false,
             false,
         )
     }
@@ -3168,9 +3106,8 @@ impl Agent {
         native_owner: NodeId,
         fallback: Point<Points>,
         selector: &str,
-        press_owner: Option<NodeId>,
+        proof: ActionProof,
         explicit: bool,
-        for_long_press: bool,
         allow_input_overlay: bool,
     ) -> Result<Point<Points>, String> {
         if !self.require_hit_test {
@@ -3249,23 +3186,33 @@ impl Agent {
         };
         let at = self.clear_of_keyboard(visible, at, explicit, selector)?;
         let parents = mounted_parents(&nodes);
-        // A press on a hidden view that takes presses itself goes to it,
-        // not to the target.
-        let hidden_press_owners: std::collections::HashMap<NodeId, NodeId> = nodes
-            .iter()
-            .flat_map(|node| node.hidden_press_owners.iter().copied())
-            .collect();
-        // A hold's hidden owners are its own set — a view listening only
-        // for long presses reserves the hold, not the tap — but a hold's
-        // release still delivers a press, so a press-only hidden view
-        // intercepts the hold too. Hold receivers win ties: a view with
-        // both listeners resolves to its hold receiver.
-        let mut hidden_hold_owners = hidden_press_owners.clone();
-        hidden_hold_owners.extend(
-            nodes
+        // A gesture on a hidden view that handles it itself goes to that
+        // hidden view, not to the target. A hold's release still delivers a
+        // press, so press-only hidden views intercept holds too (hold
+        // receivers win ties).
+        let hidden_owners: std::collections::HashMap<NodeId, NodeId> = match proof {
+            ActionProof::None => std::collections::HashMap::new(),
+            ActionProof::Primary(_) => nodes
                 .iter()
-                .flat_map(|node| node.hidden_hold_owners.iter().copied()),
-        );
+                .flat_map(|node| node.hidden_press_owners.iter().copied())
+                .collect(),
+            ActionProof::Secondary(_) => nodes
+                .iter()
+                .flat_map(|node| node.hidden_context_menu_owners.iter().copied())
+                .collect(),
+            ActionProof::LongPress(_) => {
+                let mut owners: std::collections::HashMap<NodeId, NodeId> = nodes
+                    .iter()
+                    .flat_map(|node| node.hidden_press_owners.iter().copied())
+                    .collect();
+                owners.extend(
+                    nodes
+                        .iter()
+                        .flat_map(|node| node.hidden_hold_owners.iter().copied()),
+                );
+                owners
+            }
+        };
         let deadline = Instant::now() + Duration::from_millis(100);
         loop {
             match self.native.hit_at(at) {
@@ -3279,28 +3226,62 @@ impl Agent {
                     return Ok(at);
                 }
                 Ok(Some(hit))
-                    if press_owner.is_some()
-                        && let Some(receiver) = self.hidden_owner_at(
-                            &nodes,
-                            if for_long_press {
-                                &hidden_hold_owners
-                            } else {
-                                &hidden_press_owners
-                            },
-                            hit,
-                            at,
-                        ) =>
+                    if !matches!(proof, ActionProof::None)
+                        && let Some(receiver) =
+                            self.hidden_owner_at(&nodes, &hidden_owners, hit, at) =>
                 {
+                    let gesture = match proof {
+                        ActionProof::LongPress(_) => "hold",
+                        ActionProof::Secondary(_) => "secondary press",
+                        ActionProof::Primary(_) | ActionProof::None => "press",
+                    };
                     return Err(format!(
-                        "`{selector}`: a {} at ({}, {}) goes to node {receiver}, an \
+                        "`{selector}`: a {gesture} at ({}, {}) goes to node {receiver}, an \
                          accessibility-hidden view that takes it itself",
-                        if for_long_press { "hold" } else { "press" },
-                        at.x.0,
-                        at.y.0
+                        at.x.0, at.y.0
                     ));
                 }
                 Ok(Some(hit))
-                    if match press_owner {
+                    if match proof {
+                        // A hold's hit check resolves receivers by the
+                        // long-press rules — an input or a long-press-only
+                        // child inside a tappable parent takes the hold
+                        // itself — not by the press rules.
+                        ActionProof::LongPress(expected) => {
+                            // A hold can reach several receivers: a
+                            // touch-observing child takes a touch-driven
+                            // hold while an ancestor's recognizer still
+                            // fires. Any of them may be the expected one.
+                            let receivers = self.hold_receivers(
+                                &nodes,
+                                &by_id,
+                                &parents,
+                                &hidden_owners,
+                                hit,
+                                at,
+                            );
+                            if receivers.is_empty() {
+                                is_descendant_or_same(hit, expected, &parents)
+                            } else {
+                                // A hold targeted at an enabled input
+                                // owns the gesture itself (native text
+                                // selection) even when the model picked
+                                // a pressable ancestor as the receiver.
+                                receivers.contains(&expected)
+                                    || (target.input
+                                        && target.enabled
+                                        && receivers.contains(&target.id))
+                                    || (expected == target.id
+                                        && hold_reaches_through_own_input(
+                                            target,
+                                            geometry.bounds,
+                                            &receivers,
+                                            &by_id,
+                                            &parents,
+                                            |id| self.native.bounds(id),
+                                        ))
+                            }
+                        }
                         // A targeted press proves the hit's press receiver is
                         // the requested one: the platform sends the press to
                         // the innermost view that hears presses, which an
@@ -3309,98 +3290,48 @@ impl Agent {
                         // (a link span, a canvas) is the receiver under its
                         // owner view's hit, and decorative views (no press
                         // receiver of their own) under the target still count.
-                        Some(expected) => {
-                            // A hold's hit check resolves receivers by the
-                            // long-press rules — an input or a long-press-only
-                            // child inside a tappable parent takes the hold
-                            // itself — not by the press rules.
-                            if for_long_press {
-                                // A hold can reach several receivers: a
-                                // touch-observing child takes a touch-driven
-                                // hold while an ancestor's recognizer still
-                                // fires. Any of them may be the expected one.
-                                let receivers = self.hold_receivers(
-                                    &nodes,
-                                    &by_id,
-                                    &parents,
-                                    &hidden_hold_owners,
-                                    hit,
-                                    at,
-                                );
-                                if receivers.is_empty() {
-                                    is_descendant_or_same(hit, expected, &parents)
-                                } else {
-                                    // A hold targeted at an enabled input
-                                    // owns the gesture itself (native text
-                                    // selection) even when the model picked
-                                    // a pressable ancestor as the receiver.
-                                    receivers.contains(&expected)
-                                        || (target.input
-                                            && target.enabled
-                                            && receivers.contains(&target.id))
-                                        || (expected == target.id
-                                            && hold_reaches_through_own_input(
-                                                target,
-                                                geometry.bounds,
-                                                &receivers,
-                                                &by_id,
-                                                &parents,
-                                                |id| self.native.bounds(id),
-                                            ))
+                        ActionProof::Primary(expected) => {
+                            match self.press_receiver(
+                                &nodes,
+                                &by_id,
+                                &parents,
+                                &hidden_owners,
+                                hit,
+                                at,
+                            ) {
+                                Some(receiver) => {
+                                    receiver == expected
+                                        && semantic_hit_matches_target(
+                                            &nodes, &by_id, &parents, hit, target.id,
+                                        )
                                 }
-                            } else {
-                                match self.press_receiver(
-                                    &nodes,
-                                    &by_id,
-                                    &parents,
-                                    &hidden_press_owners,
-                                    hit,
-                                    at,
-                                ) {
-                                    Some(receiver) => {
-                                        // The same receiver is not enough: a
-                                        // covering sibling shares the button
-                                        // but the press still missed the
-                                        // target. The hit (or the semantic
-                                        // node it reports through) must be
-                                        // the target or sit inside it — or
-                                        // carry the target inside it, as a
-                                        // synthetic span's owner view does.
-                                        receiver == expected && {
-                                            let mut hit_node = Some(hit);
-                                            let semantic_hit = loop {
-                                                match hit_node {
-                                                    None => break None,
-                                                    Some(id) if by_id.contains_key(&id) => {
-                                                        break Some(id);
-                                                    }
-                                                    Some(id) => {
-                                                        hit_node = nodes
-                                                            .iter()
-                                                            .find(|node| {
-                                                                node.hidden_descendants
-                                                                    .contains(&id)
-                                                            })
-                                                            .map(|node| node.id)
-                                                            .or_else(|| {
-                                                                parents.get(&id).copied().flatten()
-                                                            });
-                                                    }
-                                                }
-                                            };
-                                            semantic_hit.is_some_and(|hit_node| {
-                                                is_descendant_or_same(hit_node, target.id, &parents)
-                                                    || is_descendant_or_same(
-                                                        target.id, hit_node, &parents,
-                                                    )
-                                            })
-                                        }
-                                    }
-                                    None => is_descendant_or_same(hit, expected, &parents),
-                                }
+                                None => is_descendant_or_same(hit, expected, &parents),
                             }
                         }
-                        None => {
+                        // A targeted secondary press proves the hit resolves to
+                        // the expected context-menu receiver on the target (a
+                        // button can take clicks without taking context menus,
+                        // and a covering sibling sharing the receiver still
+                        // misses the target).
+                        ActionProof::Secondary(expected) => {
+                            match self.context_menu_receiver(
+                                &nodes,
+                                &by_id,
+                                &parents,
+                                &hidden_owners,
+                                hit,
+                                at,
+                            ) {
+                                Some(receiver) => {
+                                    receiver == expected
+                                        && semantic_hit_matches_target(
+                                            &nodes, &by_id, &parents, hit, target.id,
+                                        )
+                                }
+                                None => false,
+                            }
+                        }
+                        ActionProof::None => {
                             is_descendant_or_same(hit, native_owner, &parents)
                                 || (allow_input_overlay
                                     && target.input
@@ -3798,9 +3729,8 @@ impl Agent {
             geometry.owner,
             at,
             selector,
-            Some(id),
+            ActionProof::LongPress(id),
             false,
-            true,
             false,
         )?;
         self.hold_long_press(id, at, hold)

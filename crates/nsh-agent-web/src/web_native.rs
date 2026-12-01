@@ -165,6 +165,62 @@ const CTRL: u32 = 2;
 const META: u32 = 4;
 const SHIFT: u32 = 8;
 
+/// One named modifier key as its CDP key event fields and modifier bit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ModifierKey {
+    key: &'static str,
+    code: &'static str,
+    vk: u32,
+    bit: u32,
+}
+
+impl ModifierKey {
+    const CTRL: Self = Self {
+        key: "Control",
+        code: "ControlLeft",
+        vk: 17,
+        bit: CTRL,
+    };
+    const SHIFT: Self = Self {
+        key: "Shift",
+        code: "ShiftLeft",
+        vk: 16,
+        bit: SHIFT,
+    };
+    const ALT: Self = Self {
+        key: "Alt",
+        code: "AltLeft",
+        vk: 18,
+        bit: ALT,
+    };
+    const CMD: Self = Self {
+        key: "Meta",
+        code: "MetaLeft",
+        vk: 91,
+        bit: META,
+    };
+
+    fn from_name(name: &str) -> Result<Self, String> {
+        match name {
+            "ctrl" => Ok(Self::CTRL),
+            "shift" => Ok(Self::SHIFT),
+            "alt" => Ok(Self::ALT),
+            "cmd" => Ok(Self::CMD),
+            _ => Err(format!("{name:?} is not a holdable modifier key")),
+        }
+    }
+
+    fn event(self, kind: &str, modifiers: u32) -> Value {
+        json!({
+            "type": kind,
+            "key": self.key,
+            "code": self.code,
+            "windowsVirtualKeyCode": self.vk,
+            "modifiers": modifiers,
+        })
+    }
+}
+
 /// A key's DOM `key` and `code` names, as the browser's events carry them.
 pub(crate) fn dom_key(key: nsh_core::keymap::Key, shift: bool) -> Option<(String, String)> {
     use nsh_core::keymap::Key;
@@ -230,6 +286,12 @@ impl WebNative {
     fn call(&self, method: &str, params: Value) {
         if let Err(err) = self.page.call(method, params) {
             log::warn!("{err}");
+            if self.agent {
+                let mut failure = self.failure.lock().unwrap_or_else(|e| e.into_inner());
+                if failure.is_none() {
+                    *failure = Some(err);
+                }
+            }
         }
     }
 
@@ -268,17 +330,6 @@ impl WebNative {
             .held_modifiers
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-    }
-
-    /// One named modifier as its CDP key event and modifier bit.
-    fn modifier_key(name: &str) -> Result<(&'static str, &'static str, u32, u32), String> {
-        match name {
-            "ctrl" => Ok(("Control", "ControlLeft", 17, CTRL)),
-            "shift" => Ok(("Shift", "ShiftLeft", 16, SHIFT)),
-            "alt" => Ok(("Alt", "AltLeft", 18, ALT)),
-            "cmd" => Ok(("Meta", "MetaLeft", 91, META)),
-            _ => Err(format!("{name:?} is not a holdable modifier key")),
-        }
     }
 
     /// A key's press and release. `commands` are the editing commands the
@@ -449,23 +500,9 @@ impl Native for WebNative {
     }
 
     fn right_click(&self, at: Point<Points>) -> Result<(), String> {
-        self.mouse("mouseMoved", at, 0);
-        for kind in ["mousePressed", "mouseReleased"] {
-            self.call(
-                "Input.dispatchMouseEvent",
-                json!({
-                    "type": kind,
-                    "x": at.x.0,
-                    "y": at.y.0,
-                    "button": "right",
-                    "buttons": if kind == "mousePressed" { 2 } else { 0 },
-                    "clickCount": 1,
-                    "modifiers": self.held_modifiers(),
-
-                }),
-            );
-        }
-        Ok(())
+        dispatch_right_click(at, self.held_modifiers(), |params| {
+            self.page.call("Input.dispatchMouseEvent", params).map(drop)
+        })
     }
 
     fn hover(&self, at: Point<Points>) -> Result<(), String> {
@@ -511,41 +548,9 @@ impl Native for WebNative {
     }
 
     fn hold_keys(&self, keys: &str, down: bool) -> Result<(), String> {
-        // Validate the complete chord before any transition, so one unknown
-        // key never leaves an earlier key held.
-        let names: Vec<&str> = keys.split('+').filter(|name| !name.is_empty()).collect();
-        if names.is_empty() {
-            return Err("hold_keys needs modifier key names".into());
-        }
-        let keys = names
-            .iter()
-            .map(|name| Self::modifier_key(name))
-            .collect::<Result<Vec<_>, _>>()?;
-        for (key, code, vk, bit) in keys {
-            let modifiers = {
-                let mut held = self
-                    .held_modifiers
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
-                if down {
-                    *held |= bit;
-                } else {
-                    *held &= !bit;
-                }
-                *held
-            };
-            self.page.call(
-                "Input.dispatchKeyEvent",
-                json!({
-                    "type": if down { "rawKeyDown" } else { "keyUp" },
-                    "key": key,
-                    "code": code,
-                    "windowsVirtualKeyCode": vk,
-                    "modifiers": modifiers,
-                }),
-            )?;
-        }
-        Ok(())
+        hold_modifier_keys(&self.held_modifiers, keys, down, |params| {
+            self.page.call("Input.dispatchKeyEvent", params).map(drop)
+        })
     }
 
     fn type_text(&self, text: &str) {
@@ -571,23 +576,17 @@ impl Native for WebNative {
                 .edit(|| self.press_key("Backspace", "Backspace", 8, 0, &["deleteBackward"], None)),
             Key::SelectAll => {
                 // The platform's command key: Command on macOS, else Ctrl.
-                let (name, code, vk, bit) = if cfg!(target_os = "macos") {
-                    ("Meta", "MetaLeft", 91, META)
+                let modifier = if cfg!(target_os = "macos") {
+                    ModifierKey::CMD
                 } else {
-                    ("Control", "ControlLeft", 17, CTRL)
+                    ModifierKey::CTRL
                 };
-                let modifier = |kind: &str| {
-                    json!({
-                        "type": kind,
-                        "key": name,
-                        "code": code,
-                        "windowsVirtualKeyCode": vk,
-                        "modifiers": if kind == "keyUp" { 0 } else { bit },
-                    })
-                };
-                self.call("Input.dispatchKeyEvent", modifier("rawKeyDown"));
-                self.press_key("a", "KeyA", 65, bit, &["selectAll"], None);
-                self.call("Input.dispatchKeyEvent", modifier("keyUp"));
+                self.call(
+                    "Input.dispatchKeyEvent",
+                    modifier.event("rawKeyDown", modifier.bit),
+                );
+                self.press_key("a", "KeyA", 65, modifier.bit, &["selectAll"], None);
+                self.call("Input.dispatchKeyEvent", modifier.event("keyUp", 0));
             }
         }
     }
@@ -722,6 +721,101 @@ impl nsh_agent_actions::StrictNative for WebNative {
     }
 }
 
+fn dispatch_right_click(
+    at: Point<Points>,
+    modifiers: u32,
+    mut dispatch: impl FnMut(Value) -> Result<(), String>,
+) -> Result<(), String> {
+    dispatch(json!({
+        "type": "mouseMoved",
+        "x": at.x.0,
+        "y": at.y.0,
+        "button": "none",
+        "buttons": 0,
+        "clickCount": 1,
+        "modifiers": modifiers,
+    }))?;
+    for (kind, buttons) in [("mousePressed", 2), ("mouseReleased", 0)] {
+        dispatch(json!({
+            "type": kind,
+            "x": at.x.0,
+            "y": at.y.0,
+            "button": "right",
+            "buttons": buttons,
+            "clickCount": 1,
+            "modifiers": modifiers,
+        }))?;
+    }
+    Ok(())
+}
+
+fn hold_modifier_keys(
+    held_modifiers: &Mutex<u32>,
+    keys: &str,
+    down: bool,
+    mut dispatch: impl FnMut(Value) -> Result<(), String>,
+) -> Result<(), String> {
+    // Validate the complete chord before any transition, so one unknown
+    // key never leaves an earlier key held.
+    let names: Vec<&str> = keys.split('+').filter(|name| !name.is_empty()).collect();
+    if names.is_empty() {
+        return Err("hold_keys needs modifier key names".into());
+    }
+    let parsed = names
+        .iter()
+        .map(|name| ModifierKey::from_name(name))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    if down {
+        let mut pressed: Vec<ModifierKey> = Vec::with_capacity(parsed.len());
+        for key in parsed {
+            let current = *held_modifiers.lock().unwrap_or_else(|e| e.into_inner());
+            let next = current | key.bit;
+            if let Err(error) = dispatch(key.event("rawKeyDown", next)) {
+                let mut rollback_errors = Vec::new();
+                for held in pressed.into_iter().rev() {
+                    let current = *held_modifiers.lock().unwrap_or_else(|e| e.into_inner());
+                    let next = current & !held.bit;
+                    match dispatch(held.event("keyUp", next)) {
+                        Ok(()) => {
+                            *held_modifiers.lock().unwrap_or_else(|e| e.into_inner()) &= !held.bit;
+                        }
+                        Err(rollback_error) => rollback_errors.push(rollback_error),
+                    }
+                }
+                return if rollback_errors.is_empty() {
+                    Err(error)
+                } else {
+                    Err(format!(
+                        "{error}; releasing earlier held modifiers also failed: {}",
+                        rollback_errors.join("; ")
+                    ))
+                };
+            }
+            *held_modifiers.lock().unwrap_or_else(|e| e.into_inner()) |= key.bit;
+            pressed.push(key);
+        }
+        Ok(())
+    } else {
+        let mut errors = Vec::new();
+        for key in parsed.into_iter().rev() {
+            let current = *held_modifiers.lock().unwrap_or_else(|e| e.into_inner());
+            let next = current & !key.bit;
+            match dispatch(key.event("keyUp", next)) {
+                Ok(()) => {
+                    *held_modifiers.lock().unwrap_or_else(|e| e.into_inner()) &= !key.bit;
+                }
+                Err(error) => errors.push(error),
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors.join("; "))
+        }
+    }
+}
+
 fn edit_if_allowed(
     failure: &Mutex<Option<String>>,
     allowed: Result<(), String>,
@@ -735,7 +829,11 @@ fn edit_if_allowed(
 
 #[cfg(test)]
 mod tests {
-    use super::{browser_keys, edit_if_allowed};
+    use super::{
+        ALT, CTRL, SHIFT, browser_keys, dispatch_right_click, edit_if_allowed, hold_modifier_keys,
+    };
+    use nsh_core::geometry::{Points, point};
+    use serde_json::Value;
     use std::{cell::Cell, sync::Mutex};
 
     #[test]
@@ -773,5 +871,124 @@ mod tests {
         // No key of a browser's keyboard makes it.
         assert!(browser_keys("ctrl+é").is_err());
         assert!(browser_keys("nonsense+++").is_err());
+    }
+
+    #[test]
+    fn hold_modifier_keys_rolls_back_and_keeps_held_bits_honest() {
+        let held = Mutex::new(0);
+        let mut events: Vec<(String, String, u64)> = Vec::new();
+        let err = hold_modifier_keys(&held, "ctrl+alt+shift", true, |params: Value| {
+            let kind = params["type"].as_str().unwrap().to_owned();
+            let key = params["key"].as_str().unwrap().to_owned();
+            let mods = params["modifiers"].as_u64().unwrap();
+            events.push((kind.clone(), key.clone(), mods));
+            if kind == "rawKeyDown" && key == "Shift" {
+                return Err("cdp failed on shift".into());
+            }
+            Ok(())
+        })
+        .unwrap_err();
+        assert_eq!(err, "cdp failed on shift");
+        assert_eq!(*held.lock().unwrap(), 0);
+        assert_eq!(
+            events,
+            vec![
+                ("rawKeyDown".into(), "Control".into(), u64::from(CTRL)),
+                ("rawKeyDown".into(), "Alt".into(), u64::from(CTRL | ALT)),
+                (
+                    "rawKeyDown".into(),
+                    "Shift".into(),
+                    u64::from(CTRL | ALT | SHIFT)
+                ),
+                ("keyUp".into(), "Alt".into(), u64::from(CTRL)),
+                ("keyUp".into(), "Control".into(), 0),
+            ]
+        );
+
+        // If rollback keyUp also fails for one key, keep that bit set and
+        // still release earlier keys while returning the combined error.
+        let held = Mutex::new(0);
+        let mut events: Vec<(String, String)> = Vec::new();
+        let err = hold_modifier_keys(&held, "ctrl+alt+shift", true, |params: Value| {
+            let kind = params["type"].as_str().unwrap().to_owned();
+            let key = params["key"].as_str().unwrap().to_owned();
+            events.push((kind.clone(), key.clone()));
+            if kind == "rawKeyDown" && key == "Shift" {
+                return Err("shift down failed".into());
+            }
+            if kind == "keyUp" && key == "Alt" {
+                return Err("alt up failed".into());
+            }
+            Ok(())
+        })
+        .unwrap_err();
+        assert!(err.contains("shift down failed"), "{err}");
+        assert!(err.contains("alt up failed"), "{err}");
+        assert_eq!(*held.lock().unwrap(), ALT);
+        assert_eq!(
+            events,
+            vec![
+                ("rawKeyDown".into(), "Control".into()),
+                ("rawKeyDown".into(), "Alt".into()),
+                ("rawKeyDown".into(), "Shift".into()),
+                ("keyUp".into(), "Alt".into()),
+                ("keyUp".into(), "Control".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn hold_modifier_keys_release_attempts_every_key_and_only_clears_released_bits() {
+        let held = Mutex::new(CTRL | ALT | SHIFT);
+        let mut released: Vec<String> = Vec::new();
+        let err = hold_modifier_keys(&held, "ctrl+alt+shift", false, |params: Value| {
+            assert_eq!(params["type"], "keyUp");
+            let key = params["key"].as_str().unwrap().to_owned();
+            released.push(key.clone());
+            if key == "Alt" {
+                return Err("alt release failed".into());
+            }
+            Ok(())
+        })
+        .unwrap_err();
+        assert_eq!(err, "alt release failed");
+        assert_eq!(released, vec!["Shift", "Alt", "Control"]);
+        assert_eq!(*held.lock().unwrap(), ALT);
+    }
+
+    #[test]
+    fn dispatch_right_click_propagates_cdp_errors() {
+        let at = point(Points(12.0), Points(34.0));
+        let mut sent = Vec::new();
+        dispatch_right_click(at, CTRL, |params| {
+            sent.push((
+                params["type"].as_str().unwrap().to_owned(),
+                params["button"].as_str().unwrap().to_owned(),
+                params["buttons"].as_u64().unwrap(),
+                params["modifiers"].as_u64().unwrap(),
+            ));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            sent,
+            vec![
+                ("mouseMoved".into(), "none".into(), 0, u64::from(CTRL)),
+                ("mousePressed".into(), "right".into(), 2, u64::from(CTRL)),
+                ("mouseReleased".into(), "right".into(), 0, u64::from(CTRL)),
+            ]
+        );
+
+        for fail_on in ["mouseMoved", "mousePressed", "mouseReleased"] {
+            let err = dispatch_right_click(at, 0, |params| {
+                if params["type"] == fail_on {
+                    Err(format!("cdp failed on {fail_on}"))
+                } else {
+                    Ok(())
+                }
+            })
+            .unwrap_err();
+            assert_eq!(err, format!("cdp failed on {fail_on}"));
+        }
     }
 }

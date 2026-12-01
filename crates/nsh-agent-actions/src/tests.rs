@@ -1357,6 +1357,332 @@ fn pointer_modifiers_wrap_the_press_and_release_on_every_outcome() {
 }
 
 #[test]
+fn secondary_press_scroll_clear_rechecks_post_scroll_tree_and_preserves_scroll_count() {
+    struct PostScrollTreeScene {
+        before: Vec<SemanticNode>,
+        after: Vec<SemanticNode>,
+        remote: RemoteScene,
+    }
+
+    impl SemanticScene for PostScrollTreeScene {
+        fn semantic_tree(&self) -> Result<Vec<SemanticNode>, String> {
+            if GATE_SCROLLED.with(std::cell::Cell::get) {
+                Ok(self.after.clone())
+            } else {
+                Ok(self.before.clone())
+            }
+        }
+    }
+
+    impl Scene for PostScrollTreeScene {
+        fn activity(&self) -> Result<Activity, String> {
+            self.remote.activity()
+        }
+        fn take_errors(&self) -> Result<Vec<String>, String> {
+            self.remote.take_errors()
+        }
+        fn pick(&self, selector: &str, target: PickTarget) -> Result<Pick, String> {
+            self.remote.pick(selector, target)
+        }
+        fn scroll_ancestors(&self, id: NodeId) -> Result<Vec<(NodeId, bool)>, String> {
+            self.remote.scroll_ancestors(id)
+        }
+        fn long_press_delay(&self, id: NodeId) -> Result<Option<f32>, String> {
+            self.remote.long_press_delay(id)
+        }
+        fn horizontal(&self, id: NodeId) -> Result<bool, String> {
+            self.remote.horizontal(id)
+        }
+        fn texts(&self) -> Result<Vec<String>, String> {
+            self.remote.texts()
+        }
+        fn count(&self, selector: &str) -> Result<usize, String> {
+            self.remote.count(selector)
+        }
+        fn matches(&self, selector: &str) -> Result<bool, String> {
+            self.remote.matches(selector)
+        }
+        fn enabled(&self, selector: &str) -> Result<bool, String> {
+            self.remote.enabled(selector)
+        }
+        fn span_style(&self, selector: &str) -> Result<SpanStyle, String> {
+            self.remote.span_style(selector)
+        }
+        fn view_style(&self, selector: &str) -> Result<Option<ViewStyle>, String> {
+            self.remote.view_style(selector)
+        }
+        fn input_id(&self, selector: &str) -> Result<Option<NodeId>, String> {
+            self.remote.input_id(selector)
+        }
+        fn dialogs(&self) -> Result<Vec<nsh_core::Dialog>, String> {
+            self.remote.dialogs()
+        }
+        fn pending_dialog(&self) -> Result<Option<nsh_core::Dialog>, String> {
+            self.remote.pending_dialog()
+        }
+        fn answered(&self) -> Result<(), String> {
+            self.remote.answered()
+        }
+        fn menu(&self) -> Result<Option<Vec<nsh_core::desktop::MenuItem>>, String> {
+            self.remote.menu()
+        }
+        fn menu_closed(&self) -> Result<(), String> {
+            self.remote.menu_closed()
+        }
+        fn clipboard(&self) -> Result<Option<String>, String> {
+            self.remote.clipboard()
+        }
+        fn storage(&self) -> Result<std::collections::BTreeMap<String, String>, String> {
+            self.remote.storage()
+        }
+        fn set_viewport(&self, size: Size<Points>) -> Result<(), String> {
+            self.remote.set_viewport(size)
+        }
+        fn span(&self, id: NodeId) -> Result<Option<(NodeId, u32, u32)>, String> {
+            self.remote.span(id)
+        }
+        fn move_clock(&self, change: ClockChange) -> Result<(), String> {
+            self.remote.move_clock(change)
+        }
+        fn send_host_event(&self, name: &str, data: serde_json::Value) -> Result<(), String> {
+            self.remote.send_host_event(name, data)
+        }
+        fn opened_urls(&self) -> Result<Vec<String>, String> {
+            self.remote.opened_urls()
+        }
+    }
+
+    let make_remote = || {
+        RemoteScene::new(move |step| match step {
+            TestStep::Scene {
+                query: nsh_dev::protocol::SceneQuery::Activity,
+            } => Ok(serde_json::json!({"batches": 1, "since_last_ms": 1000.0})),
+            TestStep::Scene {
+                query: nsh_dev::protocol::SceneQuery::TakeErrors,
+            } => Ok(serde_json::json!([])),
+            TestStep::Scene {
+                query: nsh_dev::protocol::SceneQuery::ScrollAncestors { .. },
+            } => Ok(serde_json::json!([[5, false]])),
+            _ => Err("unexpected scene query".into()),
+        })
+    };
+
+    let _strict_env_lock = STRICT_ENV_LOCK.lock().unwrap();
+    let (mut before, target) = covered_low_nodes();
+    before
+        .iter_mut()
+        .find(|node| node.id == 2)
+        .unwrap()
+        .pressable = false;
+    before
+        .iter_mut()
+        .find(|node| node.id == 2)
+        .unwrap()
+        .context_menu = true;
+    let full = Bounds::new(point(px(0.0), px(0.0)), size(px(100.0), px(100.0)));
+
+    // 1. After scroll, node 2 still owns the context menu: succeeds and reports 1 scroll.
+    GATE_SCROLLED.with(|scrolled| scrolled.set(false));
+    GATE_SCROLL_MOVES.with(|moves| moves.set(true));
+    GATE_HIT_AFTER_SCROLL.with(|hit| hit.set(Some(2)));
+    let agent = Agent::requiring_native_hit_test(
+        Arc::new(PostScrollTreeScene {
+            before: before.clone(),
+            after: before.clone(),
+            remote: make_remote(),
+        }),
+        Box::new(GateNative {
+            windows: None,
+            bounds: [(2, target), (5, full), (9, target)].into(),
+            text_bounds: Default::default(),
+            hit: Ok(Some(9)),
+            hits: Arc::default(),
+            presses: Arc::default(),
+            pressed_at: Arc::default(),
+            long_presses: Arc::default(),
+            typed: Arc::default(),
+            viewport: size(px(100.0), px(100.0)),
+        }),
+    );
+    let scrolled = agent
+        .press_node_reporting_scrolls_with_options(2, &secondary_options(&[]))
+        .unwrap();
+    assert_eq!(scrolled, 1);
+
+    // 2. After scroll, node 2 no longer handles context-menu events in the fresh tree:
+    // rechecks against the post-scroll tree and preserves the scroll count in the error.
+    let mut after = before.clone();
+    after
+        .iter_mut()
+        .find(|node| node.id == 2)
+        .unwrap()
+        .context_menu = false;
+    GATE_SCROLLED.with(|scrolled| scrolled.set(false));
+    let agent = Agent::requiring_native_hit_test(
+        Arc::new(PostScrollTreeScene {
+            before,
+            after,
+            remote: make_remote(),
+        }),
+        Box::new(GateNative {
+            windows: None,
+            bounds: [(2, target), (5, full), (9, target)].into(),
+            text_bounds: Default::default(),
+            hit: Ok(Some(9)),
+            hits: Arc::default(),
+            presses: Arc::default(),
+            pressed_at: Arc::default(),
+            long_presses: Arc::default(),
+            typed: Arc::default(),
+            viewport: size(px(100.0), px(100.0)),
+        }),
+    );
+    let error = agent
+        .press_node_reporting_scrolls_with_options(2, &secondary_options(&[]))
+        .unwrap_err();
+    assert!(error.starts_with("occluded_by: 2"), "{error}");
+    assert!(
+        error.contains("scroll(s) towards the middle"),
+        "error should preserve post-scroll count: {error}"
+    );
+
+    GATE_HIT_AFTER_SCROLL.with(|hit| hit.set(None));
+    GATE_SCROLL_MOVES.with(|moves| moves.set(false));
+    GATE_SCROLLED.with(|scrolled| scrolled.set(false));
+}
+
+#[test]
+fn secondary_press_respects_require_hit_test_false() {
+    let mut target = semantic_node(2, Some(1), false, SemanticTarget::View);
+    target.context_menu = true;
+    let nodes = vec![semantic_node(1, None, false, SemanticTarget::View), target];
+    let hits = Arc::new(Mutex::new(Vec::new()));
+    let windows = Arc::new(WindowRecords {
+        selected: Mutex::new(1),
+        nodes: [(2, 1)].into(),
+        ..Default::default()
+    });
+    let agent = Agent::new(
+        target_scene(nodes),
+        Box::new(GateNative {
+            windows: Some(windows.clone()),
+            bounds: [
+                (1, rect(0.0, 0.0, 100.0, 100.0)),
+                (2, rect(10.0, 10.0, 20.0, 20.0)),
+            ]
+            .into(),
+            text_bounds: Default::default(),
+            hit: Err(NATIVE_HIT_TEST_UNSUPPORTED.into()),
+            hits: hits.clone(),
+            presses: Arc::default(),
+            pressed_at: Arc::default(),
+            long_presses: Arc::default(),
+            typed: Arc::default(),
+            viewport: size(px(100.0), px(100.0)),
+        }),
+    );
+
+    agent
+        .press_node_reporting_scrolls_with_options(2, &secondary_options(&[]))
+        .unwrap();
+    agent
+        .press_node_within_with_options(2, point(px(5.0), px(5.0)), &secondary_options(&[]))
+        .unwrap();
+    assert!(hits.lock().unwrap().is_empty());
+    assert_eq!(
+        windows
+            .actions
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(name, ..)| *name == "right_click")
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn hidden_text_input_marks_hidden_context_menu_owners_and_blocks_parent_secondary_press() {
+    use nsh_core::{EventMask, MountItem, ViewKind, ViewProps};
+
+    let model = Arc::new(Model::default());
+    let mut events = EventMask::default();
+    events.set(EventKind::ContextMenu, true);
+    model.apply(&MountBatch {
+        items: vec![
+            MountItem::Create {
+                id: 2,
+                kind: ViewKind::View,
+            },
+            MountItem::Frame {
+                id: 2,
+                frame: rect(0.0, 0.0, 40.0, 40.0),
+            },
+            MountItem::Insert {
+                parent: 1,
+                child: 2,
+                before: None,
+            },
+            MountItem::Events { id: 2, events },
+            MountItem::Create {
+                id: 3,
+                kind: ViewKind::Input,
+            },
+            MountItem::Frame {
+                id: 3,
+                frame: rect(0.0, 0.0, 40.0, 40.0),
+            },
+            MountItem::Insert {
+                parent: 2,
+                child: 3,
+                before: None,
+            },
+            MountItem::ViewProps {
+                id: 3,
+                props: Box::new(ViewProps {
+                    accessibility: nsh_core::Accessibility {
+                        hidden: true,
+                        ..Default::default()
+                    },
+                    ..ViewProps::default()
+                }),
+            },
+        ],
+    });
+    let tree = model.semantic_tree().unwrap();
+    let parent = tree.iter().find(|node| node.id == 2).unwrap();
+    assert_eq!(parent.hidden_context_menu_owners, [(3, 3)]);
+
+    let agent = Agent::requiring_native_hit_test(
+        model,
+        Box::new(GateNative {
+            windows: None,
+            bounds: [
+                (1, rect(0.0, 0.0, 100.0, 100.0)),
+                (2, rect(0.0, 0.0, 40.0, 40.0)),
+                (3, rect(0.0, 0.0, 40.0, 40.0)),
+            ]
+            .into(),
+            text_bounds: Default::default(),
+            hit: Ok(Some(3)),
+            hits: Arc::default(),
+            presses: Arc::default(),
+            pressed_at: Arc::default(),
+            long_presses: Arc::default(),
+            typed: Arc::default(),
+            viewport: size(px(100.0), px(100.0)),
+        }),
+    );
+    let error = agent
+        .press_node_reporting_scrolls_with_options(2, &secondary_options(&[]))
+        .unwrap_err();
+    assert!(
+        error.contains("secondary press") && error.contains("node 3"),
+        "{error}"
+    );
+}
+
+#[test]
 fn unavailable_node_window_dispatches_no_input() {
     let (mut agent, windows) = two_window_agent();
     let closed = Arc::new(WindowRecords {

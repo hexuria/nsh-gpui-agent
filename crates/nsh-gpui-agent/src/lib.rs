@@ -63,6 +63,19 @@ fn within_point(within: &gpui_agent::protocol::PointOffset) -> Point<Points> {
     Point::new(Points(within.x as f32), Points(within.y as f32))
 }
 
+/// Wire key modifiers as the action crate's own modifier type.
+fn key_modifiers(modifiers: &[gpui_agent::KeyModifier]) -> Vec<AgentKeyModifier> {
+    modifiers
+        .iter()
+        .map(|modifier| match modifier {
+            gpui_agent::KeyModifier::Ctrl => AgentKeyModifier::Ctrl,
+            gpui_agent::KeyModifier::Shift => AgentKeyModifier::Shift,
+            gpui_agent::KeyModifier::Alt => AgentKeyModifier::Alt,
+            gpui_agent::KeyModifier::Cmd => AgentKeyModifier::Cmd,
+        })
+        .collect()
+}
+
 /// Wire press fields as the action crate's own press options.
 fn press_options(
     button: gpui_agent::PressButton,
@@ -73,21 +86,8 @@ fn press_options(
             gpui_agent::PressButton::Primary => AgentPressButton::Primary,
             gpui_agent::PressButton::Secondary => AgentPressButton::Secondary,
         },
-        modifiers
-            .iter()
-            .map(|modifier| match modifier {
-                gpui_agent::KeyModifier::Ctrl => AgentKeyModifier::Ctrl,
-                gpui_agent::KeyModifier::Shift => AgentKeyModifier::Shift,
-                gpui_agent::KeyModifier::Alt => AgentKeyModifier::Alt,
-                gpui_agent::KeyModifier::Cmd => AgentKeyModifier::Cmd,
-            })
-            .collect(),
+        key_modifiers(modifiers),
     )
-}
-
-/// Wire key modifiers as the action crate's own modifier type.
-fn key_modifiers(modifiers: &[gpui_agent::KeyModifier]) -> Vec<AgentKeyModifier> {
-    press_options(gpui_agent::PressButton::Primary, modifiers).modifiers
 }
 
 /// Native Shell host exposed through GPUI-agent.
@@ -154,6 +154,22 @@ impl NshAgentHost {
     }
 
     fn dispatch_available(&mut self, op: &Op) -> Result<DispatchResult, String> {
+        // `NshAgentHost::hello().deliveries` advertises only `Semantic`:
+        // never silently downgrade a virtual-delivery request to semantic
+        // native input.
+        if op.delivery().is_virtual()
+            || matches!(
+                op,
+                Op::Replace {
+                    delivery: gpui_agent::DeliveryMode::Virtual,
+                    ..
+                }
+            )
+        {
+            return Err(gpui_agent::virtual_unavailable(
+                "this host only supports semantic delivery",
+            ));
+        }
         // A press on an item of the platform's text menu goes through that
         // menu: it is no view of the app's tree.
         let pressed = match op {
@@ -3065,6 +3081,61 @@ mod tests {
             })
             .unwrap_err();
         assert!(error.contains("already has modifiers"), "{error}");
+    }
+
+    #[test]
+    fn virtual_delivery_is_honestly_refused_without_dispatching_input() {
+        let mut nodes = sample_nodes();
+        let visible = nodes.iter_mut().find(|node| node.id == 3).unwrap();
+        visible.enabled = true;
+        visible.pressable = true;
+        visible.input = true;
+        visible.role = "textbox".into();
+        let mut native = SnapshotNative::new(true, Some(String::new()), false);
+        native.input_capabilities = true;
+        let presses = native.presses.clone();
+        let holds = native.holds.clone();
+        let keys = native.keys.clone();
+        let mut host =
+            snapshot_host_with_native(SnapshotScene(Ok(nodes), 1, Default::default()), native);
+
+        for op in [
+            Op::Click {
+                target: "visible".into(),
+                delivery: gpui_agent::DeliveryMode::Virtual,
+                modifiers: Vec::new(),
+                expect_fingerprint: None,
+            },
+            Op::Click {
+                target: "visible".into(),
+                delivery: gpui_agent::DeliveryMode::Virtual,
+                modifiers: vec![gpui_agent::KeyModifier::Ctrl],
+                expect_fingerprint: None,
+            },
+            Op::Key {
+                target: "visible".into(),
+                key: "a".into(),
+                delivery: gpui_agent::DeliveryMode::Virtual,
+                modifiers: vec![gpui_agent::KeyModifier::Ctrl],
+                expect_fingerprint: None,
+            },
+            Op::Type {
+                target: "visible".into(),
+                text: "hi".into(),
+                delivery: gpui_agent::DeliveryMode::Virtual,
+                expect_fingerprint: None,
+                placement: Default::default(),
+            },
+        ] {
+            let error = host.dispatch(&op).unwrap_err();
+            assert!(
+                error.starts_with(gpui_agent::VIRTUAL_UNAVAILABLE),
+                "{op:?}: {error}"
+            );
+        }
+        assert!(presses.lock().unwrap().is_empty());
+        assert!(holds.lock().unwrap().is_empty());
+        assert!(keys.lock().unwrap().is_empty());
     }
 
     #[test]
