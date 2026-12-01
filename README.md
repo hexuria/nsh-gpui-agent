@@ -151,6 +151,18 @@ precedence over `NSH_RUNTIME`: link `nsh-gpui-agent-linux` into that host and ca
 surfaces. The hook retains its worker until the surface closes; without the opt-in environment no server starts.
 The ordinary NSH host, Linux native test driver and `nsh test` path are unchanged.
 
+While GTK's editing menu is open over an input, or NSH's selectable-text menu is open, a Linux snapshot ends with
+`system-text-menu` as on macOS and Android: role `menu`, fixed item ids such as `system-text-menu-copy`, and no item
+titles. Menus are classified only by their GTK action names; application popup menus under `nshpopup` are excluded.
+Pressing Cut, Copy, Paste or Select All verifies the visible menu and activates the same GTK action its menu row links
+to, then closes the popover. Cut and Copy are refused over masked fields, and Paste requires a clipboard clip this run
+created. Input snapshots also carry UTF-16 selection states. Linux has no clipboard sequence-number API, so ownership
+uses a process-local counter advanced by GDK's clipboard `changed` signal together with same-text comparison; if that
+observer cannot be installed the platform honestly reports that it cannot prove ownership. Simulated secondary clicks
+need the companion NSH integration-branch change that invokes GTK's public `menu.popup` action for text fields; without
+that revision, real user-opened and NSH selectable-text menus are still observed, but an agent's simulated right-click
+cannot open GTK's input menu.
+
 The Linux move was exercised under Xvfb with the same buwiz gallery source and fresh app storage on both hosts:
 hello, snapshots, click, typing/Backspace (including native focus preservation), rejected F12, menu shortcut,
 press, hover, scroll, drag, viewport resize and PNG capture. The final pinned replay matched all 23 JSON files
