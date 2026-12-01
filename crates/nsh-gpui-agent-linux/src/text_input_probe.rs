@@ -174,12 +174,10 @@ impl Editor {
     pub(crate) fn masked(&self) -> bool {
         match self {
             // Visibility can be toggled in the field's menu; the input's
-            // purpose keeps the semantic password/PIN identity.
-            Self::Line(text) => matches!(
-                text.input_purpose(),
-                gtk::InputPurpose::Password | gtk::InputPurpose::Pin
-            ),
-            Self::Area(_) => false,
+            // purpose keeps the semantic password/PIN identity. NSH gives
+            // secure single-line and multiline inputs the same purpose.
+            Self::Line(text) => purpose_masked(text.input_purpose()),
+            Self::Area(view) => purpose_masked(view.input_purpose()),
         }
     }
 
@@ -231,6 +229,14 @@ pub(crate) fn input_selections(
     out
 }
 
+/// Whether GTK input purpose `purpose` identifies a password/PIN field.
+fn purpose_masked(purpose: gtk::InputPurpose) -> bool {
+    matches!(
+        purpose,
+        gtk::InputPurpose::Password | gtk::InputPurpose::Pin
+    )
+}
+
 /// The UTF-16 offset of GTK character offset `chars` in `text`, clamped to
 /// the text's ends. GTK offsets count Unicode scalar values; NSH offsets
 /// count UTF-16 code units.
@@ -246,6 +252,15 @@ pub(crate) fn char_to_utf16(text: &str, chars: i32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn password_and_pin_purposes_are_masked_for_every_editor_kind() {
+        assert!(purpose_masked(gtk::InputPurpose::Password));
+        assert!(purpose_masked(gtk::InputPurpose::Pin));
+        assert!(!purpose_masked(gtk::InputPurpose::FreeForm));
+        assert!(!purpose_masked(gtk::InputPurpose::Alpha));
+        assert!(!purpose_masked(gtk::InputPurpose::Digits));
+    }
 
     #[test]
     fn utf16_offsets_convert_and_clamp_character_offsets() {
