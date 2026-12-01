@@ -1335,8 +1335,12 @@ impl Agent {
             CopiedSelection::Unknown
         };
         self.native.press_text_menu_item(word)?;
+        // Windows can move its clipboard sequence several times while one
+        // logical copy writes its formats; take the generation only after
+        // the host has settled, not partway through that write.
+        let settled = self.settled();
         self.record_copied_clip(copying, before, selected);
-        self.settled()
+        settled
     }
 
     /// The selections of inputs `ids` as the platform holds them
@@ -2077,8 +2081,11 @@ impl Agent {
             CopiedSelection::Unknown
         };
         self.native.press_keys(keys)?;
+        // As in the text-menu path, clipboard writes can finish in pieces;
+        // ownership must use the generation after the host settles.
+        let settled = self.settled();
         self.record_copied_clip(copying, before, selected);
-        self.settled()
+        settled
     }
 
     fn selected_input_text(&self, node: &SemanticNode, id: NodeId) -> CopiedSelection {
