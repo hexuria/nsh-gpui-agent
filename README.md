@@ -226,6 +226,15 @@ One build-time difference remains: because the doors are dev-gated, `nsh-platfor
 feature even when a consumer selects only the in-process server. That compiles upstream development support into such
 a build. Input provenance, settle behavior, file drops, surface ownership and window lookup match buwiz.
 
+While AppKit's editing menu is open over an input, or NSH's selectable-text menu is open, a snapshot ends with
+`system-text-menu` as on Android: role `menu`, fixed item ids such as `system-text-menu-copy`, and no item titles.
+Pressing Cut, Copy, Paste or Select All goes through AppKit's menu action path. Cut and Copy are refused over masked
+fields, and Paste requires a clipboard clip this run created. Input snapshots also carry UTF-16 selection states on
+macOS. The menu observer is installed only by the opt-in strict worker; without `GPUI_AGENT=1` nothing starts.
+Because upstream macOS does not expose `Menu.popup` ownership to the adapter, an NSH popup containing only standard
+edit actions can be indistinguishable when opened over a text input; the projection then exposes those same edit
+actions, never application-specific titles.
+
 ## gpui-agent version
 
 This repository currently pins `gpui-agent` to commit

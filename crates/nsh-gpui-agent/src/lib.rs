@@ -1838,6 +1838,12 @@ mod tests {
 
         fn press_text_menu_item(&self, word: &str) -> Result<(), String> {
             self.menu_presses.lock().unwrap().push(word.to_owned());
+            if self.copies
+                && matches!(word, "copy" | "cut")
+                && let Some(generation) = &self.generation
+            {
+                generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
             Ok(())
         }
 
@@ -2273,6 +2279,51 @@ mod tests {
     }
 
     #[test]
+    fn copy_through_the_menu_claims_clipboard_ownership_via_generation() {
+        let (mut host, _, generation) = generation_host_with(true, |node, native| {
+            node.value = Some("hello".into());
+            native.selection = Some((0, 5));
+            native.clip_text_is = Some(true);
+            native.text_menu = nsh_agent_actions::TextMenu::from_strings(
+                &["selection", "3", "cut", "copy", "paste"].map(String::from),
+            );
+        });
+        assert!(
+            host.dispatch(&Op::click("system-text-menu-paste"))
+                .unwrap_err()
+                .contains("clipboard was not set by this run")
+        );
+        host.dispatch(&Op::click("system-text-menu-copy")).unwrap();
+        host.dispatch(&Op::click("system-text-menu-paste")).unwrap();
+        // Another write invalidates ownership for subsequent pastes.
+        generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        assert!(
+            host.dispatch(&Op::click("system-text-menu-paste"))
+                .unwrap_err()
+                .contains("clipboard was not set by this run")
+        );
+    }
+
+    #[test]
+    fn edit_menu_copy_claims_clipboard_while_unrelated_input_has_bare_caret() {
+        // Selectable non-input text opens `TextMenu::EDIT` with `field: None`.
+        // Even while an unmasked input holds focus with a bare caret `(2, 2)`,
+        // copying through the edit menu must claim clipboard ownership when the
+        // clipboard generation advances.
+        let (mut host, _, _) = generation_host_with(true, |node, native| {
+            node.value = Some("unrelated".into());
+            *native.focused.lock().unwrap() = Some(3);
+            native.selection = Some((2, 2));
+            native.clip_text_is = Some(true);
+            native.text_menu = nsh_agent_actions::TextMenu::from_strings(
+                &["edit", "", "copy", "paste", "select-all"].map(String::from),
+            );
+        });
+        host.dispatch(&Op::click("system-text-menu-copy")).unwrap();
+        host.dispatch(&Op::click("system-text-menu-paste")).unwrap();
+    }
+
+    #[test]
     fn a_paste_chord_needs_a_clip_this_run_set() {
         // A foreign clip and one the platform cannot vouch for: refused,
         // whichever spelling; this run's own clip: not refused for that.
@@ -2321,7 +2372,7 @@ mod tests {
         nodes[2].input = true;
         nodes[2].enabled = true;
         let generation = Arc::new(std::sync::atomic::AtomicU64::new(5));
-        let mut native = SnapshotNative::new(true, Some(String::new()), false);
+        let mut native = SnapshotNative::new(true, None, false);
         native.generation = Some(generation.clone());
         native.copies = copies;
         edit(&mut nodes[2], &mut native);
@@ -2494,6 +2545,23 @@ mod tests {
         // A bare caret copies nothing: a generation that moved anyway is
         // another's write.
         let (mut host, keys) = selected_code_host((4, 4), Some(true));
+        host.dispatch(&Op::key("visible", "mod+c")).unwrap();
+        let reply = format!("{:?}", host.dispatch(&Op::key("visible", "mod+v")));
+        assert!(reply.contains("pastes the system clipboard"), "{reply}");
+        assert_eq!(*keys.lock().unwrap(), ["mod+c"]);
+    }
+
+    #[test]
+    fn empty_live_input_text_does_not_fall_back_to_stale_node_value() {
+        // Live native text was cleared to `Some("")`, while `node.value` still
+        // carries a stale semantic value. The empty live text is authoritative,
+        // so copying must not claim clipboard ownership against stale text.
+        let (mut host, keys, _) = generation_host_with(true, |node, native| {
+            node.value = Some("stale value".into());
+            native.input = Some(String::new());
+            native.selection = Some((0, 5));
+            native.clip_text_is = Some(true);
+        });
         host.dispatch(&Op::key("visible", "mod+c")).unwrap();
         let reply = format!("{:?}", host.dispatch(&Op::key("visible", "mod+v")));
         assert!(reply.contains("pastes the system clipboard"), "{reply}");

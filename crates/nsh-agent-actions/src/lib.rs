@@ -307,6 +307,19 @@ struct TargetGeometry {
     synthetic: bool,
 }
 
+/// What a targeted input had selected before a copy or cut, when the platform
+/// reports input selections.
+enum CopiedSelection {
+    /// Selection could not be queried, or the copy is not from an input (e.g.
+    /// selectable non-input text), so a clipboard generation advance suffices.
+    Unknown,
+    /// The input had an empty or out-of-range selection (nothing to copy), so
+    /// a generation advance cannot be this agent's write.
+    EmptyOrInvalid,
+    /// The non-empty selected substring expected on the clipboard.
+    Text(String),
+}
+
 #[derive(Clone, Copy)]
 enum PointActionability {
     Any,
@@ -997,6 +1010,15 @@ impl TextMenu {
         Self::PRESSABLE.contains(&word)
     }
 
+    /// A menu of `kind` over `field` with fixed item words `items`; `None`
+    /// for a kind outside [`TextMenu::SELECTION`], [`TextMenu::INSERTION`]
+    /// and [`TextMenu::EDIT`].
+    pub fn new(kind: &'static str, field: Option<NodeId>, items: Vec<String>) -> Option<Self> {
+        [Self::SELECTION, Self::INSERTION, Self::EDIT]
+            .contains(&kind)
+            .then_some(Self { kind, field, items })
+    }
+
     /// The menu a host's bridge answered as `[kind, field, item, item, …]`
     /// (`field` the input's node id, empty when it is not known): none for
     /// an answer without both, a kind it does not know or a field that is
@@ -1012,11 +1034,7 @@ impl TextMenu {
             "" => None,
             id => Some(id.parse::<NodeId>().ok()?),
         };
-        Some(TextMenu {
-            kind,
-            field,
-            items: items.to_vec(),
-        })
+        Self::new(kind, field, items.to_vec())
     }
 }
 
@@ -1277,9 +1295,16 @@ impl Agent {
         // platform may drop them from a password field; that is its grace,
         // not a rule): refused on the field the menu is over, else the
         // focused one.
-        if matches!(word, "cut" | "copy")
-            && let Some(field) = menu.field.or_else(|| self.native.focused())
-            && is_masked(&self.scene.semantic_tree()?, field)
+        let copying = matches!(word, "cut" | "copy");
+        let mask_target = menu.field.or_else(|| self.native.focused());
+        let nodes = if copying && mask_target.is_some() {
+            Some(self.scene.semantic_tree()?)
+        } else {
+            None
+        };
+        if copying
+            && let (Some(field), Some(nodes)) = (mask_target, nodes.as_deref())
+            && is_masked(nodes, field)
         {
             return Err(format!(
                 "the field is masked: `{word}` would give its text away"
@@ -1295,7 +1320,22 @@ impl Agent {
                     .into(),
             );
         }
+        let before = copying
+            .then(|| self.native.clipboard_generation())
+            .flatten();
+        // Only check an input's selection when the menu actually belongs to
+        // that field: an `EDIT` menu over selectable non-input text has
+        // `menu.field == None` and must not inspect an unrelated focused input.
+        let selected = if before.is_some()
+            && let (Some(field), Some(nodes)) = (menu.field, nodes.as_deref())
+            && let Some(node) = nodes.iter().find(|node| node.id == field && node.input)
+        {
+            self.selected_input_text(node, field)
+        } else {
+            CopiedSelection::Unknown
+        };
         self.native.press_text_menu_item(word)?;
+        self.record_copied_clip(copying, before, selected);
         self.settled()
     }
 
@@ -2032,24 +2072,32 @@ impl Agent {
             .then(|| self.native.clipboard_generation())
             .flatten();
         let selected = if before.is_some() && node.input {
-            self.native
-                .input_selections(&[id])
-                .get(&id)
-                .map(|&(start, end)| {
-                    node.value
-                        .as_deref()
-                        .and_then(|value| utf16_slice(value, start, end))
-                })
+            self.selected_input_text(node, id)
         } else {
-            None
+            CopiedSelection::Unknown
         };
         self.native.press_keys(keys)?;
+        self.record_copied_clip(copying, before, selected);
+        self.settled()
+    }
+
+    fn selected_input_text(&self, node: &SemanticNode, id: NodeId) -> CopiedSelection {
+        let Some(&(start, end)) = self.native.input_selections(&[id]).get(&id) else {
+            return CopiedSelection::Unknown;
+        };
+        let native_text = self.native.input_text(id);
+        let value = native_text.as_deref().or(node.value.as_deref());
+        match value.and_then(|value| utf16_slice(value, start, end)) {
+            Some(text) if !text.is_empty() => CopiedSelection::Text(text),
+            _ => CopiedSelection::EmptyOrInvalid,
+        }
+    }
+
+    fn record_copied_clip(&self, copying: bool, before: Option<u64>, selected: CopiedSelection) {
         let clip_is_selection = match selected {
-            None => true,
-            Some(None) => false,
-            Some(Some(text)) => {
-                !text.is_empty() && self.native.clipboard_text_is(&text) != Some(false)
-            }
+            CopiedSelection::Unknown => true,
+            CopiedSelection::EmptyOrInvalid => false,
+            CopiedSelection::Text(text) => self.native.clipboard_text_is(&text) != Some(false),
         };
         if copying
             && clip_is_selection
@@ -2061,7 +2109,6 @@ impl Agent {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(after);
         }
-        self.settled()
     }
 
     /// Whether the clipboard holds a clip this run set: the platform's own

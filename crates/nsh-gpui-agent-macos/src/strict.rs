@@ -10,7 +10,7 @@ use std::{
 };
 
 use dispatch2::DispatchQueue;
-use nsh_agent_actions::StrictNative;
+use nsh_agent_actions::{StrictNative, TextMenu};
 use nsh_core::{
     NodeId, ROOT_ID,
     desktop::WindowState,
@@ -40,6 +40,15 @@ pub struct MacStrictNative {
 
 impl MacStrictNative {
     pub fn new(key: u64, alive: Arc<AtomicBool>) -> Self {
+        if let Some(mtm) = MainThreadMarker::new() {
+            crate::text_menu::ensure_observers(mtm);
+        } else {
+            DispatchQueue::main().exec_async(|| {
+                if let Some(mtm) = MainThreadMarker::new() {
+                    crate::text_menu::ensure_observers(mtm);
+                }
+            });
+        }
         Self {
             inner: MacNative::new(key),
             key,
@@ -90,18 +99,24 @@ impl MacStrictNative {
     }
 }
 
+fn on_main_thread<R: Send>(f: impl FnOnce(MainThreadMarker) -> R + Send) -> R {
+    if let Some(mtm) = MainThreadMarker::new() {
+        return f(mtm);
+    }
+    let mut out = None;
+    let slot = &mut out;
+    DispatchQueue::main().exec_sync(move || {
+        let mtm = MainThreadMarker::new().expect("DispatchQueue::main runs on the main thread");
+        *slot = Some(f(mtm));
+    });
+    out.expect("main queue closure always runs")
+}
+
 #[derive(Clone, Copy)]
 enum Which {
     Main,
     Target(NodeId),
     Key,
-}
-
-fn walk(view: &NshView, f: &mut impl FnMut(&NshView)) {
-    f(view);
-    for child in view.child_views() {
-        walk(&child, f);
-    }
 }
 
 fn find_view(root: &NshView, id: NodeId) -> Option<NshView> {
@@ -117,38 +132,9 @@ fn find_view(root: &NshView, id: NodeId) -> Option<NshView> {
 }
 
 fn target_view(surface: &Rc<Surface>, id: NodeId) -> Option<NshView> {
-    if let Some(view) = find_view(&surface.root(), id) {
-        return Some(view);
-    }
-    for root in window::roots(surface) {
-        if let Some(view) = find_view(&root, id) {
-            return Some(view);
-        }
-    }
-    None
-}
-
-fn scan_pads(root: &NshView, hit: &NSView, pad: &mut Option<NodeId>) {
-    walk(root, &mut |view| {
-        if pad.is_none()
-            && view
-                .input()
-                .is_some_and(|input| text_input::pad_owns(&input, hit))
-        {
-            *pad = Some(view.id());
-        }
-    });
-}
-
-fn pad_owner(surface: &Rc<Surface>, hit: &NSView) -> Option<NodeId> {
-    let mut pad = None;
-    scan_pads(&surface.root(), hit, &mut pad);
-    if pad.is_none() {
-        for root in window::roots(surface) {
-            scan_pads(&root, hit, &mut pad);
-        }
-    }
-    pad
+    crate::text_input_probe::surface_roots(surface)
+        .into_iter()
+        .find_map(|root| find_view(&root, id))
 }
 
 impl StrictNative for MacStrictNative {
@@ -170,13 +156,8 @@ impl StrictNative for MacStrictNative {
 
     fn hit_at(&self, at: Point<Points>) -> Result<Option<NodeId>, String> {
         self.on_target(move |surface, window| {
-            let content = window.contentView()?;
             let window_point = synth::to_window(window, f64::from(at.x.0), f64::from(at.y.0));
-            let point = match superview(&content) {
-                Some(parent) => parent.convertPoint_fromView(window_point, None),
-                None => window_point,
-            };
-            let hit = content.hitTest(point)?;
+            let hit = crate::text_input_probe::hit_test_window(window, window_point)?;
             // A surface root takes every press inside it and picks the
             // view itself, so ask it as the press would.
             let hit = match NshView::from_ns(&hit).and_then(|v| v.surface()) {
@@ -191,8 +172,8 @@ impl StrictNative for MacStrictNative {
             // A lifted input's pad is hosted outside its view's subtree:
             // the press it takes goes to the input's editor, so the hit is
             // the input's own rather than an occlusion.
-            if let Some(id) = pad_owner(surface, &hit) {
-                return Some(id);
+            if let Some(view) = crate::text_input_probe::pad_owner_view(surface, &hit) {
+                return Some(view.id());
             }
             let mut current = Some(hit);
             while let Some(native) = current {
@@ -262,6 +243,47 @@ impl StrictNative for MacStrictNative {
         };
         self.on_main(move |surface, _| surface.key_command(id))
             .ok_or_else(|| "the window is gone".to_owned())
+    }
+
+    fn text_menu(&self) -> Option<TextMenu> {
+        if !self.available() || self.inner.system_menu_open() {
+            return None;
+        }
+        self.on_main(|surface, window| {
+            crate::text_menu::current_text_menu(surface, MainThreadMarker::from(window))
+        })
+        .flatten()
+    }
+
+    fn press_text_menu_item(&self, word: &str) -> Result<(), String> {
+        if !self.available() {
+            return Err("the window is gone".to_owned());
+        }
+        if self.inner.system_menu_open() {
+            return Err("no text menu shows".to_owned());
+        }
+        let word = word.to_owned();
+        self.on_main(move |surface, window| {
+            crate::text_menu::press_text_menu_item(surface, MainThreadMarker::from(window), &word)
+        })
+        .unwrap_or_else(|| Err("the window is gone".to_owned()))
+    }
+
+    fn clipboard_generation(&self) -> Option<u64> {
+        on_main_thread(crate::text_input_probe::clipboard_generation)
+    }
+
+    fn clipboard_text_is(&self, text: &str) -> Option<bool> {
+        on_main_thread(move |mtm| crate::text_input_probe::clipboard_text_is(mtm, text))
+    }
+
+    fn input_selections(&self, ids: &[NodeId]) -> std::collections::HashMap<NodeId, (u32, u32)> {
+        if ids.is_empty() || !self.available() {
+            return std::collections::HashMap::new();
+        }
+        let ids = ids.to_vec();
+        self.on_main(move |surface, _| crate::text_input_probe::input_selections(surface, &ids))
+            .unwrap_or_default()
     }
 }
 
@@ -369,7 +391,14 @@ impl Native for MacStrictNative {
     }
 
     fn close_menu(&self) -> Result<(), String> {
-        self.inner.close_menu()
+        match self.inner.close_menu() {
+            Ok(()) => Ok(()),
+            Err(err) => self
+                .on_main(|surface, window| {
+                    crate::text_menu::close_text_menu(surface, MainThreadMarker::from(window))
+                })
+                .unwrap_or(Err(err)),
+        }
     }
 
     fn system_menu_open(&self) -> bool {

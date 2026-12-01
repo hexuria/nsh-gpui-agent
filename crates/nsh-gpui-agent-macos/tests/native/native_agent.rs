@@ -10,19 +10,22 @@ use std::{
     time::{Duration, Instant},
 };
 
-use nsh_agent_actions::{Agent as StrictAgent, SemanticScene, StrictNative};
+use gpui_agent::{AgentHost as _, Op, PressButton as AgentPressButton};
+use nsh_agent_actions::{Agent as StrictAgent, SemanticScene, StrictNative, TextMenu};
 use nsh_base::input;
 use nsh_core::{NodeId, ROOT_ID, element::desktop::window, prelude::*};
 use nsh_dev::protocol::{StepOutcome, TestStep};
+use nsh_gpui_agent::{NshAgentHost, PlatformKind, TEXT_MENU_ID};
 use nsh_gpui_agent_macos::MacStrictNative;
 use nsh_platform_macos::{
     self as platform,
-    objc2::{MainThreadMarker, MainThreadOnly, Message, rc::Retained},
+    objc2::{MainThreadMarker, MainThreadOnly, Message, rc::Retained, sel},
     objc2_app_kit::{
-        NSAccessibility, NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSView,
+        NSAccessibility, NSApplication, NSApplicationActivationPolicy, NSBackingStoreType,
+        NSEventModifierFlags, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardTypeString, NSView,
         NSWindow, NSWindowStyleMask,
     },
-    objc2_foundation::{NSPoint, NSRect, NSSize},
+    objc2_foundation::{NSPoint, NSRect, NSSize, NSString},
 };
 use nsh_testing::agent::{Agent as TestAgent, Model, Native as _, Scene};
 
@@ -115,6 +118,28 @@ fn Windows() -> impl IntoElement {
                 .w(px(150.0))
                 .h(px(22.0))
                 .test_id("type-second"),
+        )
+        .child(
+            input()
+                .absolute()
+                .left(px(10.0))
+                .top(px(340.0))
+                .w(px(150.0))
+                .h(px(40.0))
+                .multiline(true)
+                .default_value("Line one")
+                .test_id("multiline-field"),
+        )
+        .child(
+            input()
+                .absolute()
+                .left(px(200.0))
+                .top(px(340.0))
+                .w(px(150.0))
+                .h(px(22.0))
+                .masked(true)
+                .default_value("secret")
+                .test_id("masked-field"),
         )
         .child(
             window()
@@ -443,6 +468,329 @@ fn type_moves_focus_to_the_target_input(model: Arc<Model>, surface_key: u64, mai
     println!("native_agent: type_moves_focus_to_the_target_input");
 }
 
+struct PasteboardGuard(Option<String>);
+
+impl PasteboardGuard {
+    fn save() -> Self {
+        let board = NSPasteboard::generalPasteboard();
+        // SAFETY: `NSPasteboardTypeString` is an immutable AppKit constant.
+        let prev = board
+            .stringForType(unsafe { NSPasteboardTypeString })
+            .map(|s| s.to_string());
+        Self(prev)
+    }
+}
+
+impl Drop for PasteboardGuard {
+    fn drop(&mut self) {
+        let board = NSPasteboard::generalPasteboard();
+        board.clearContents();
+        if let Some(prev) = &self.0 {
+            // SAFETY: `NSPasteboardTypeString` is an immutable AppKit constant.
+            board.setString_forType(&NSString::from_str(prev), unsafe { NSPasteboardTypeString });
+        }
+    }
+}
+
+fn wait_for_text_menu(agent: &StrictAgent) -> TextMenu {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        if let Some(menu) = agent.native_text_menu() {
+            return menu;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "AppKit text menu never opened after secondary press"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Installs a standard macOS Edit menu bar (`Cut`, `Copy`, `Paste`, `Select All`)
+/// on the test `NSApplication`, matching standalone `nsh_platform_macos::run_app`
+/// so AppKit routes `cmd+a`/`cmd+c`/`cmd+v` to `NSTextView` / `FieldEditor`.
+fn install_edit_menu(mtm: MainThreadMarker) {
+    let app = NSApplication::sharedApplication(mtm);
+    let bar = NSMenu::new(mtm);
+    let edit_menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str("Edit"));
+    for (title, action, key) in [
+        ("Cut", sel!(cut:), "x"),
+        ("Copy", sel!(copy:), "c"),
+        ("Paste", sel!(paste:), "v"),
+        ("Select All", sel!(selectAll:), "a"),
+    ] {
+        // SAFETY: standard AppKit responder-chain edit actions.
+        let item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(mtm),
+                &NSString::from_str(title),
+                Some(action),
+                &NSString::from_str(key),
+            )
+        };
+        item.setKeyEquivalentModifierMask(NSEventModifierFlags::Command);
+        edit_menu.addItem(&item);
+    }
+    // SAFETY: submenu holder item with no action.
+    let holder = unsafe {
+        NSMenuItem::initWithTitle_action_keyEquivalent(
+            NSMenuItem::alloc(mtm),
+            &NSString::from_str("Edit"),
+            None,
+            &NSString::new(),
+        )
+    };
+    holder.setSubmenu(Some(&edit_menu));
+    bar.addItem(&holder);
+    app.setMainMenu(Some(&bar));
+}
+
+fn input_selections_clipboard_and_text_menu(model: Arc<Model>, surface_key: u64, main: &NSWindow) {
+    let _pasteboard = PasteboardGuard::save();
+    install_edit_menu(MainThreadMarker::from(main));
+    main.makeKeyAndOrderFront(None);
+    main.makeKeyWindow();
+    until("the multiline and masked inputs", || {
+        let nodes = model.semantic_tree().unwrap();
+        nodes
+            .iter()
+            .any(|node| node.test_id.as_deref() == Some("multiline-field"))
+            && nodes
+                .iter()
+                .any(|node| node.test_id.as_deref() == Some("masked-field"))
+    });
+    let first = node(&model, "type-first");
+    let second = node(&model, "type-second");
+    let multiline = node(&model, "multiline-field");
+    let lifted = node(&model, "lifted-field");
+    let masked = node(&model, "masked-field");
+
+    // Verify pasteboard helpers run cleanly directly on the main thread without deadlocking.
+    let main_thread_native = MacStrictNative::new(surface_key, Arc::new(AtomicBool::new(true)));
+    assert!(main_thread_native.clipboard_generation().is_some());
+    assert_eq!(
+        main_thread_native.clipboard_text_is("__nsh_gpui_agent_nonexistent_sentinel__"),
+        Some(false)
+    );
+
+    let strict_model = model.clone();
+    worker(move || {
+        let native = Box::new(MacStrictNative::new(
+            surface_key,
+            Arc::new(AtomicBool::new(true)),
+        )) as Box<dyn StrictNative>;
+        let agent = Arc::new(StrictAgent::requiring_native_hit_test(strict_model, native));
+        // Ensure any open AppKit NSMenu is cancelled even if an assertion panics,
+        // so the main thread's modal tracking loop always unwinds.
+        struct MenuCloseGuard(MacStrictNative);
+        impl Drop for MenuCloseGuard {
+            fn drop(&mut self) {
+                let _ = self.0.close_menu();
+            }
+        }
+        let _menu_guard = MenuCloseGuard(MacStrictNative::new(
+            surface_key,
+            Arc::new(AtomicBool::new(true)),
+        ));
+
+        let mut host =
+            NshAgentHost::new("Native Shell", PlatformKind::Desktop, agent.clone()).unwrap();
+
+        // 1. Selections on single-line, multiline, lifted, and unfocused inputs.
+        agent.set_value_node(first, "hello world").unwrap();
+        let selections = agent.native_input_selections(&[first, second, multiline, lifted]);
+        assert_eq!(selections.get(&first), Some(&(11, 11)), "{selections:?}");
+        assert!(
+            !selections.contains_key(&second),
+            "unfocused NSTextField should have no selection: {selections:?}"
+        );
+        assert!(
+            selections.contains_key(&multiline),
+            "NSTextView should report its selection: {selections:?}"
+        );
+
+        agent.key_node(first, "cmd+a").unwrap();
+        assert_eq!(
+            agent.native_input_selections(&[first]).get(&first),
+            Some(&(0, 11))
+        );
+        let snap = host.snapshot();
+        let first_node = snap
+            .nodes
+            .iter()
+            .flat_map(collect_ui_nodes)
+            .find(|n| n.id == "type-first")
+            .expect("type-first in snapshot");
+        assert!(
+            first_node.states.iter().any(|s| s == "selection: 0-11"),
+            "snapshot states: {:?}",
+            first_node.states
+        );
+
+        // Lifted input selection also reads cleanly.
+        agent.key_node(lifted, "cmd+a").unwrap();
+        assert_eq!(
+            agent.native_input_selections(&[lifted]).get(&lifted),
+            Some(&(0, 2))
+        );
+
+        // 2. Real clipboard generation + text comparison via cmd+c / cmd+v.
+        let paste_before_copy = host.dispatch(&Op::key("type-second", "cmd+v"));
+        assert!(
+            paste_before_copy.is_err(),
+            "foreign clipboard paste must be refused"
+        );
+        agent.key_node(first, "cmd+a").unwrap();
+        agent.key_node(first, "cmd+c").unwrap();
+        assert_eq!(agent.clipboard_owned(), Some(true));
+        agent.set_value_node(second, "").unwrap();
+        agent.key_node(second, "cmd+v").unwrap();
+        assert_eq!(
+            agent.native_input_text(second).as_deref(),
+            Some("hello world")
+        );
+
+        let right_click = |target: &str| Op::Press {
+            target: Some(target.into()),
+            x: None,
+            y: None,
+            within: None,
+            expect_fingerprint: None,
+            button: AgentPressButton::Secondary,
+            modifiers: Vec::new(),
+        };
+
+        // 3. Real AppKit NSMenu text menu tracking + snapshot + press_text_menu_item.
+        agent.set_value_node(first, "menu clip").unwrap();
+        // Caret at end -> insertion menu on right-click.
+        host.dispatch(&right_click("type-first")).unwrap();
+        let insertion_menu = wait_for_text_menu(&agent);
+        assert_eq!(
+            insertion_menu.kind,
+            TextMenu::INSERTION,
+            "{insertion_menu:?}"
+        );
+        assert_eq!(insertion_menu.field, Some(first), "{insertion_menu:?}");
+        assert!(
+            insertion_menu.items.iter().any(|w| w == "paste"),
+            "insertion menu should have paste: {insertion_menu:?}"
+        );
+        assert!(
+            !insertion_menu
+                .items
+                .iter()
+                .any(|w| w == "cut" || w == "copy"),
+            "bare caret menu must not expose disabled cut/copy: {insertion_menu:?}"
+        );
+        // Snapshot while menu is open must expose system-text-menu.
+        let menu_snap = host.snapshot();
+        let menu_node = menu_snap
+            .nodes
+            .iter()
+            .find(|n| n.id == TEXT_MENU_ID)
+            .expect("system-text-menu in snapshot");
+        assert_eq!(menu_node.role, "menu");
+        assert!(menu_node.states.iter().any(|s| s == "system"));
+        assert!(menu_node.states.iter().any(|s| s == TextMenu::INSERTION));
+        assert!(menu_node.states.iter().any(|s| s == "field: type-first"));
+        assert!(
+            menu_node
+                .children
+                .iter()
+                .any(|item| item.id == "system-text-menu-paste" && item.enabled),
+            "menu children: {:?}",
+            menu_node.children
+        );
+
+        // Close insertion menu cleanly and verify tracking clears.
+        _menu_guard.0.close_menu().unwrap();
+        assert!(agent.native_text_menu().is_none());
+
+        // Select all, then right-click -> selection menu with cut/copy/paste.
+        agent.key_node(first, "cmd+a").unwrap();
+        assert_eq!(
+            agent.native_input_selections(&[first]).get(&first),
+            Some(&(0, 9))
+        );
+        host.dispatch(&right_click("type-first")).unwrap();
+        let selection_menu = wait_for_text_menu(&agent);
+        assert_eq!(
+            selection_menu.kind,
+            TextMenu::SELECTION,
+            "{selection_menu:?}"
+        );
+        assert_eq!(selection_menu.field, Some(first), "{selection_menu:?}");
+        assert!(
+            selection_menu.items.iter().any(|w| w == "copy"),
+            "selection menu should have copy: {selection_menu:?}"
+        );
+        assert!(
+            selection_menu.items.iter().any(|w| w == "cut"),
+            "selection menu should have cut: {selection_menu:?}"
+        );
+        // Press copy through the text menu -> updates clipboard & ownership.
+        host.dispatch(&Op::click("system-text-menu-copy")).unwrap();
+        assert!(agent.native_text_menu().is_none());
+        assert_eq!(agent.clipboard_owned(), Some(true));
+
+        // Paste through the text menu into type-second!
+        agent.set_value_node(second, "").unwrap();
+        host.dispatch(&right_click("type-second")).unwrap();
+        let paste_menu = wait_for_text_menu(&agent);
+        assert_eq!(paste_menu.field, Some(second), "{paste_menu:?}");
+        assert!(
+            paste_menu.items.iter().any(|w| w == "paste"),
+            "paste menu should have paste: {paste_menu:?}"
+        );
+        host.dispatch(&Op::click("system-text-menu-paste")).unwrap();
+        assert!(agent.native_text_menu().is_none());
+        assert_eq!(
+            agent.native_input_text(second).as_deref(),
+            Some("menu clip")
+        );
+
+        // Cut through the text menu on multiline NSTextView (`multiline-field`).
+        agent.key_node(multiline, "cmd+a").unwrap();
+        host.dispatch(&right_click("multiline-field")).unwrap();
+        let multi_menu = wait_for_text_menu(&agent);
+        assert_eq!(multi_menu.kind, TextMenu::SELECTION, "{multi_menu:?}");
+        assert_eq!(multi_menu.field, Some(multiline), "{multi_menu:?}");
+        assert!(
+            multi_menu.items.iter().any(|w| w == "cut"),
+            "multiline selection menu should have cut: {multi_menu:?}"
+        );
+        host.dispatch(&Op::click("system-text-menu-cut")).unwrap();
+        assert!(agent.native_text_menu().is_none());
+        assert_eq!(agent.native_input_text(multiline).as_deref(), Some(""));
+        assert_eq!(agent.clipboard_owned(), Some(true));
+
+        // 4. Masked field hides menu items and refuses cut/copy.
+        _menu_guard.0.focus_node(masked).unwrap();
+        agent.key_node(masked, "cmd+a").unwrap();
+        host.dispatch(&right_click("masked-field")).unwrap();
+        let masked_menu = wait_for_text_menu(&agent);
+        assert_eq!(masked_menu.field, Some(masked), "{masked_menu:?}");
+        assert!(
+            masked_menu.items.is_empty(),
+            "masked field text menu must expose no items: {masked_menu:?}"
+        );
+        assert!(host.dispatch(&Op::click("system-text-menu-copy")).is_err());
+        assert!(host.dispatch(&Op::click("system-text-menu-cut")).is_err());
+        // Close the masked menu cleanly via `close_menu` so main thread unwinds.
+        _menu_guard.0.close_menu().unwrap();
+        assert!(agent.native_text_menu().is_none());
+    });
+    println!("native_agent: input_selections_clipboard_and_text_menu");
+}
+
+fn collect_ui_nodes(node: &gpui_agent::UiNode) -> Vec<&gpui_agent::UiNode> {
+    let mut out = vec![node];
+    for child in &node.children {
+        out.extend(collect_ui_nodes(child));
+    }
+    out
+}
+
 pub(super) fn run() {
     let mtm = MainThreadMarker::new().expect("native checks need the main thread");
     let app = NSApplication::sharedApplication(mtm);
@@ -455,7 +803,7 @@ pub(super) fn run() {
     let main = unsafe {
         NSWindow::initWithContentRect_styleMask_backing_defer(
             NSWindow::alloc(mtm),
-            NSRect::new(NSPoint::new(100.0, 100.0), NSSize::new(480.0, 360.0)),
+            NSRect::new(NSPoint::new(100.0, 100.0), NSSize::new(480.0, 420.0)),
             NSWindowStyleMask::Titled | NSWindowStyleMask::Closable,
             NSBackingStoreType::Buffered,
             false,
@@ -466,7 +814,7 @@ pub(super) fn run() {
     let surface: Rc<platform::AppView> = platform::AppView::new(
         mtm,
         platform::AppOptions {
-            size: (480, 360),
+            size: (480, 420),
             ..Default::default()
         },
     );
@@ -506,6 +854,7 @@ pub(super) fn run() {
     let agent =
         targeted_key_and_group_rejection(model.clone(), &mut native, key, &main, &surface.view());
     type_moves_focus_to_the_target_input(model.clone(), key, &main);
+    input_selections_clipboard_and_text_menu(model.clone(), key, &main);
     named_click_changes_only_secondary(agent, model, &secondary_window(mtm));
     surface.stop();
     main.close();

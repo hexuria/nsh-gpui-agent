@@ -44,6 +44,8 @@ pub mod provenance;
 pub use provenance::{Input, on_input};
 mod strict;
 mod synth;
+mod text_input_probe;
+mod text_menu;
 
 #[cfg(feature = "gpui-agent")]
 #[cfg_attr(not(feature = "gpui-agent-server"), allow(dead_code, unused_imports))]
@@ -99,6 +101,14 @@ fn start_strict_worker(
     model: Arc<Model>,
     alive: Arc<AtomicBool>,
 ) -> Option<WorkerHandle> {
+    match nsh_gpui_agent::worker_config_from_env() {
+        Ok(Some(_)) => {}
+        Ok(None) => return None,
+        Err(error) => {
+            log::error!("invalid GPUI_AGENT development configuration: {error}");
+            return None;
+        }
+    }
     let native = MacStrictNative::new(key, alive);
     let agent = Arc::new(Agent::requiring_native_hit_test(model, Box::new(native)));
     match NshAgentHost::new("Native Shell", PlatformKind::Desktop, agent) {
