@@ -1,7 +1,7 @@
 # Runtime validation evidence — hexuria/nsh-gpui-agent PR #42 @ `130f7a42`
 
 Validated commit: `130f7a42317553c01988afa46a7b4f9927166516` (branch `feat/gpui-agent-ios-web-menu`)
-Environment: macOS arm64, cargo 1.92.0 (rustup stable), iPhone 17 Pro simulator (iOS 26, UDID 405F45A9-B471-47B7-A5D9-E545EA624713), gpui-agent CLI v0.5.0 built from hexuria/gpui-agent main `84bd013` (includes required `fcfc5693`). Dedicated build folders, `RUSTC_WRAPPER=` empty, `nsh update` never run.
+Environment: macOS arm64, cargo 1.100.1 (rustup stable), iPhone 17 Pro simulator (iOS 27.0, UDID 405F45A9-B471-47B7-A5D9-E545EA624713), gpui-agent CLI v0.5.0 built from hexuria/gpui-agent main `84bd013` (includes required `fcfc5693`). Dedicated build folders, `RUSTC_WRAPPER=` empty, `nsh update` never run.
 
 ## What each file proves
 

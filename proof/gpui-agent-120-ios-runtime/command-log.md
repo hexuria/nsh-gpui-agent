@@ -2,9 +2,9 @@
 
 Repo: hexuria/nsh-gpui-agent at exact `130f7a42317553c01988afa46a7b4f9927166516`
 CLI: hexuria/gpui-agent main `84bd013` (includes required `fcfc5693`), gpui-agent CLI v0.5.0
-Host: iPhone 17 Pro simulator, iOS 26 (UDID 405F45A9-B471-47B7-A5D9-E545EA624713)
+Host: iPhone 17 Pro simulator, iOS 27.0 (UDID 405F45A9-B471-47B7-A5D9-E545EA624713)
 App: pinned NSH gallery (nsh `365864ba`, examples/gallery) via `nsh-gpui-agent-ios` launcher, `GPUI_AGENT=1`, addr 127.0.0.1:17421
-`cargo --version`: cargo 1.92.0 (rustup, stable); `RUSTC_WRAPPER=` empty. Dedicated build folder `/Users/devin/BuwizJobs/gpui42/target` (host) and `target-cli` (CLI). `nsh update` never run.
+`cargo --version`: cargo 1.100.1 (rustup, stable); `RUSTC_WRAPPER=` empty. Dedicated build folder `/Users/devin/BuwizJobs/gpui42/target` (host) and `target-cli` (CLI). `nsh update` never run.
 
 All driving was through gpui-agent operations only. No fixed-coordinate taps, no OS-level input.
 
