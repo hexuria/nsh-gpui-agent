@@ -24,6 +24,7 @@ use objc2::{
     runtime::{AnyObject, NSObjectProtocol},
     sel,
 };
+use objc2_foundation::NSString;
 use objc2_ui_kit::{UIApplication, UIApplicationState, UIPasteboard, UIView};
 
 /// Registers the iOS surface hook before the development host starts.
@@ -149,7 +150,9 @@ fn input_selection(view: &UIView) -> Option<(u32, u32)> {
         let end: Retained<AnyObject> = msg_send![&range, end];
         let start: isize = msg_send![view, offsetFromPosition: &*beginning, toPosition: &*start];
         let end: isize = msg_send![view, offsetFromPosition: &*beginning, toPosition: &*end];
-        Some((start.max(0) as u32, end.max(0) as u32))
+        let start = u32::try_from(start).ok()?;
+        let end = u32::try_from(end).ok()?;
+        (start <= end).then_some((start, end))
     }
 }
 
@@ -271,8 +274,9 @@ impl StrictNative for IosNative {
         self.surface.with_views(move |_, _, _| {
             // SAFETY: read on the main queue through `with_views`. The
             // string itself stays inside the platform comparison.
+            let expected = NSString::from_str(text);
             unsafe { UIPasteboard::generalPasteboard().string() }
-                .is_some_and(|clip| clip.to_string() == text)
+                .is_some_and(|clip| *clip == *expected)
         })
     }
 }

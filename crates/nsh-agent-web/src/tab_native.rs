@@ -275,6 +275,10 @@ impl nsh_agent_actions::StrictNative for TabNative {
         self.scene.app_focused()
     }
 
+    fn input_selections(&self, ids: &[NodeId]) -> std::collections::HashMap<NodeId, (u32, u32)> {
+        self.scene.input_selections(ids)
+    }
+
     fn take_failure(&self) -> Option<String> {
         self.failure
             .lock()

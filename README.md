@@ -396,7 +396,8 @@ paste, screenshots, viewport changes and browser controls unavailable in buwiz r
 Rust-root Web apps are not supported in agent mode. The token and address stay in the CLI
 environment and are not passed to Chromium. Page hooks mask secure input reads; the plug's
 semantic reader masks secure values from raw screen snapshots. Web snapshots report input selections as ordered
-UTF-16 `selection: start-end` states for text inputs and textareas. Browser-native edit/context menus are not
+UTF-16 `selection: start-end` states where the DOM exposes them (textareas and text-like inputs; email inputs
+can have no DOM selection offsets). Browser-native edit/context menus are not
 exposed to page JavaScript, so `system-text-menu` stays absent; the browser also gives no clipboard writer or
 generation the page can trust, so clipboard-owned Paste remains refused rather than guessing.
 
