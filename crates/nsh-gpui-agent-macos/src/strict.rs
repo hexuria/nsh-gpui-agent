@@ -156,6 +156,14 @@ impl StrictNative for MacStrictNative {
         true
     }
 
+    fn supports_secondary_press(&self) -> bool {
+        true
+    }
+
+    fn supports_key_modifiers(&self) -> bool {
+        true
+    }
+
     fn available(&self) -> bool {
         self.alive.load(Ordering::Acquire)
     }

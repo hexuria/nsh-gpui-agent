@@ -2079,8 +2079,7 @@ dependencies = [
 [[package]]
 name = "gpui-agent"
 version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "89667d0a8b270fbfc5047dcdec7f142e6adc758155e9d308ce580b142ad19c7c"
+source = "git+https://github.com/hexuria/gpui-agent?rev=fcfc5693c0ab90a418e88799c8849f2840ed2d68#fcfc5693c0ab90a418e88799c8849f2840ed2d68"
 dependencies = [
  "base64 0.22.1",
  "hmac 0.12.1",

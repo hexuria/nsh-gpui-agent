@@ -91,6 +91,18 @@ impl StrictNative for LinuxNative {
         true
     }
 
+    fn supports_secondary_press(&self) -> bool {
+        true
+    }
+
+    fn supports_pointer_modifiers(&self) -> bool {
+        true
+    }
+
+    fn supports_key_modifiers(&self) -> bool {
+        true
+    }
+
     fn available(&self) -> bool {
         self.alive.load(Ordering::Acquire)
     }

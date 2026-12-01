@@ -144,6 +144,8 @@ pub(super) fn run() {
                 y: None,
                 within: None,
                 expect_fingerprint: None,
+                button: gpui_agent::PressButton::Primary,
+                modifiers: Vec::new(),
             })
             .expect("native button press");
         wait_for_button(&mut client, "Generation 0: pressed true");

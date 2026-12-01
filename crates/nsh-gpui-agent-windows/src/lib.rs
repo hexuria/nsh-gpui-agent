@@ -179,6 +179,14 @@ impl StrictNative for WindowsNative {
         true
     }
 
+    fn supports_secondary_press(&self) -> bool {
+        true
+    }
+
+    fn supports_key_modifiers(&self) -> bool {
+        true
+    }
+
     fn available(&self) -> bool {
         self.available.load(Ordering::Acquire)
     }
