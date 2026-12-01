@@ -2375,6 +2375,9 @@ mod tests {
         let mut native = SnapshotNative::new(true, None, false);
         native.generation = Some(generation.clone());
         native.copies = copies;
+        nodes[2].value = Some("hello".into());
+        native.selection = Some((0, 5));
+        native.clip_text_is = Some(true);
         edit(&mut nodes[2], &mut native);
         let keys = native.keys.clone();
         let host =
