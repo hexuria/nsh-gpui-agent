@@ -35,7 +35,7 @@ Upstream NSH on its own does not have the required doors.
 | Branch | `gpui-agent` |
 | What it is | An upstream release of `longbridge/nsh` plus a small set of doors, and nothing else |
 | Upstream release it sits on | `v0.6.1` (`2f51d8611`) |
-| Dependency pin (`Cargo.toml`, every `nsh-*` crate) | [`365864ba8`](https://github.com/hexuria/nsh/commit/365864ba8a3e56189f9a4fcdaf1c874313fc028e) |
+| Dependency pin (`Cargo.toml`, every `nsh-*` crate) | [`0f30629ee`](https://github.com/hexuria/nsh/commit/0f30629eef612af3547c88c05af7db8ca2b68778) |
 | The doors | `SOCKET.md` at the root of that branch lists every one |
 
 A *door* is a small change that makes something in NSH public: an accessor, or a hook that calls out. A door holds
@@ -46,7 +46,7 @@ The branch is rebased onto each new upstream release, so depend on a commit, not
 
 ```toml
 [dependencies]
-nsh-testing = { git = "https://github.com/hexuria/nsh", rev = "365864ba8a3e56189f9a4fcdaf1c874313fc028e", default-features = false, features = ["agent"] }
+nsh-testing = { git = "https://github.com/hexuria/nsh", rev = "0f30629eef612af3547c88c05af7db8ca2b68778", default-features = false, features = ["agent"] }
 ```
 
 ## Using it from an app
@@ -61,7 +61,7 @@ checkout for both entries:
 [dependencies]
 # A relative path while testing this clone, or git + rev for a pinned commit.
 nsh-gpui-agent-android = { path = "../nsh-gpui-agent/crates/nsh-gpui-agent-android" }
-nsh-testing = { git = "https://github.com/hexuria/nsh", rev = "365864ba8a3e56189f9a4fcdaf1c874313fc028e", default-features = false, features = ["agent"] }
+nsh-testing = { git = "https://github.com/hexuria/nsh", rev = "0f30629eef612af3547c88c05af7db8ca2b68778", default-features = false, features = ["agent"] }
 ```
 
 Do not omit the direct `nsh-testing` dependency merely because the crate's Rust code does not name it: without a

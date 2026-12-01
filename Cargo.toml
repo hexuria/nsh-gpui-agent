@@ -25,24 +25,24 @@ jni = "0.21"
 # One NSH per build: every nsh-* crate comes from branch `gpui-agent` of the
 # fork, pinned to the tested commit (see README.md, "Which NSH to use"). An app that builds NSH from its
 # own checkout redirects these with `[patch."https://github.com/hexuria/nsh"]`.
-nsh-core = { git = "https://github.com/hexuria/nsh", rev = "ebcca5d488018957346f8f799057ecdc528558bc" }
-nsh-dev = { git = "https://github.com/hexuria/nsh", rev = "ebcca5d488018957346f8f799057ecdc528558bc" }
-nsh-testing = { git = "https://github.com/hexuria/nsh", rev = "ebcca5d488018957346f8f799057ecdc528558bc", default-features = false }
-nsh-platform-ios = { git = "https://github.com/hexuria/nsh", rev = "ebcca5d488018957346f8f799057ecdc528558bc", features = ["dev"] }
-nsh-ios-host = { git = "https://github.com/hexuria/nsh", rev = "ebcca5d488018957346f8f799057ecdc528558bc" }
-nsh-base = { git = "https://github.com/hexuria/nsh", rev = "ebcca5d488018957346f8f799057ecdc528558bc" }
+nsh-core = { git = "https://github.com/hexuria/nsh", rev = "0f30629eef612af3547c88c05af7db8ca2b68778" }
+nsh-dev = { git = "https://github.com/hexuria/nsh", rev = "0f30629eef612af3547c88c05af7db8ca2b68778" }
+nsh-testing = { git = "https://github.com/hexuria/nsh", rev = "0f30629eef612af3547c88c05af7db8ca2b68778", default-features = false }
+nsh-platform-ios = { git = "https://github.com/hexuria/nsh", rev = "0f30629eef612af3547c88c05af7db8ca2b68778", features = ["dev"] }
+nsh-ios-host = { git = "https://github.com/hexuria/nsh", rev = "0f30629eef612af3547c88c05af7db8ca2b68778" }
+nsh-base = { git = "https://github.com/hexuria/nsh", rev = "0f30629eef612af3547c88c05af7db8ca2b68778" }
 ctrlc = { version = "3.5", features = ["termination"] }
 libc = "0.2"
-nsh-cli = { git = "https://github.com/hexuria/nsh", rev = "ebcca5d488018957346f8f799057ecdc528558bc" }
+nsh-cli = { git = "https://github.com/hexuria/nsh", rev = "0f30629eef612af3547c88c05af7db8ca2b68778" }
 objc2 = "0.6.5"
 objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "UIApplication", "UIGeometry", "UIKeyboardLayoutGuide", "UILayoutGuide", "UIResponder", "UITrackingLayoutGuide", "UIView", "UIWindow"] }
-nsh-platform-linux = { git = "https://github.com/hexuria/nsh", rev = "ebcca5d488018957346f8f799057ecdc528558bc", features = ["dev"] }
-nsh-linux-host = { git = "https://github.com/hexuria/nsh", rev = "ebcca5d488018957346f8f799057ecdc528558bc" }
-nsh-platform-windows = { git = "https://github.com/hexuria/nsh", rev = "ebcca5d488018957346f8f799057ecdc528558bc", features = ["dev"] }
-nsh-windows-host = { git = "https://github.com/hexuria/nsh", rev = "ebcca5d488018957346f8f799057ecdc528558bc" }
-nsh-platform-android = { git = "https://github.com/hexuria/nsh", rev = "ebcca5d488018957346f8f799057ecdc528558bc", default-features = false }
-nsh-platform-macos = { git = "https://github.com/hexuria/nsh", rev = "ebcca5d488018957346f8f799057ecdc528558bc", features = ["dev"] }
-nsh-macos-host = { git = "https://github.com/hexuria/nsh", rev = "ebcca5d488018957346f8f799057ecdc528558bc" }
+nsh-platform-linux = { git = "https://github.com/hexuria/nsh", rev = "0f30629eef612af3547c88c05af7db8ca2b68778", features = ["dev"] }
+nsh-linux-host = { git = "https://github.com/hexuria/nsh", rev = "0f30629eef612af3547c88c05af7db8ca2b68778" }
+nsh-platform-windows = { git = "https://github.com/hexuria/nsh", rev = "0f30629eef612af3547c88c05af7db8ca2b68778", features = ["dev"] }
+nsh-windows-host = { git = "https://github.com/hexuria/nsh", rev = "0f30629eef612af3547c88c05af7db8ca2b68778" }
+nsh-platform-android = { git = "https://github.com/hexuria/nsh", rev = "0f30629eef612af3547c88c05af7db8ca2b68778", default-features = false }
+nsh-platform-macos = { git = "https://github.com/hexuria/nsh", rev = "0f30629eef612af3547c88c05af7db8ca2b68778", features = ["dev"] }
+nsh-macos-host = { git = "https://github.com/hexuria/nsh", rev = "0f30629eef612af3547c88c05af7db8ca2b68778" }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "std",
   "block2",
