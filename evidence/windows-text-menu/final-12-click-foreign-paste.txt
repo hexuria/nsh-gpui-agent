@@ -1,0 +1,7 @@
+{
+  "delivery_status": "delivery_uncertain",
+  "error": "the clipboard was not set by this run: Paste would put in what a person or another app copied (cut or copy through the text menu first)",
+  "error_code": "host_error",
+  "ok": false
+error: the clipboard was not set by this run: Paste would put in what a person or another app copied (cut or copy through the text menu first)
+}

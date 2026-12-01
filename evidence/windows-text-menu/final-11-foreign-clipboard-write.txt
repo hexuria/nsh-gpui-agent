@@ -1,0 +1,1 @@
+PowerShell Set-Clipboard wrote harmless text foreign-proof after the menu copy.

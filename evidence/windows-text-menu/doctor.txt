@@ -1,0 +1,4 @@
+ok    connect 127.0.0.1:17421
+ok    hello: Native Shell (nsh, Desktop on windows), protocol 2
+ok    features: press, scroll, hover, drag, viewport, secondary_press, press_within, assert_states, snapshot_since, snapshot_compact, expect_fingerprint, secret_redaction, screenshot_inline
+ok    snapshot: 600 nodes in 465 ms

@@ -1,0 +1,20 @@
+nsh checkout=317a96cbad593f0d88e2ac614702c29f4e2116bb
+adapter checkout=6d7c481ddf0c3e611640de6f5a7f8fb6ba6080ee
+gpui-agent=gpui-agent-cli 0.5.0
+NSH_RUNTIME=C:\Users\Administrator\repos\nshgpui-runtime-proof
+GPUI_AGENT_ADDR=127.0.0.1:17421
+GPUI_AGENT_TOKEN=<random nonempty, not printed>
+launch=nsh.exe run examples/gallery --target windows
+
+processes before shutdown:
+
+ProcessId       : 5156
+ParentProcessId : 4104
+Name            : nsh.exe
+CommandLine     : "C:\Users\Administrator\repos\nshgpui-runtime-proof\nsh.exe" run examples/gallery --target windows
+
+ProcessId       : 7828
+ParentProcessId : 5156
+Name            : nsh-windows-host.exe
+CommandLine     : "C:\Users\Administrator\repos\nshgpui-runtime-proof\windows\nsh-windows-host.exe" --dev-server ws://127.0.0.1:8790/ws --app-id com.longbridge.nsh.gallery --name Gallery --icon C:\Users\Administrator\repos\nsh\examples\gallery\.nsh\windows\icon.ico
+

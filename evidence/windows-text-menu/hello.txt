@@ -1,0 +1,40 @@
+{
+  "v": 2,
+  "id": "1",
+  "ok": true,
+  "hello": {
+    "protocol": 2,
+    "app": "Native Shell",
+    "platform": "desktop",
+    "os": "windows",
+    "ready": true,
+    "deliveries": [
+      "semantic"
+    ],
+    "auth": "required",
+    "executable": "nsh-windows-host.exe",
+    "features": [
+      "press",
+      "scroll",
+      "hover",
+      "drag",
+      "viewport",
+      "secondary_press",
+      "press_within",
+      "assert_states",
+      "snapshot_since",
+      "snapshot_compact",
+      "expect_fingerprint",
+      "secret_redaction",
+      "screenshot_inline"
+    ],
+    "framework": "nsh",
+    "device": {
+      "form_factor": "desktop",
+      "width": 1184.0,
+      "height": 792.0,
+      "orientation": "landscape",
+      "input": "trusted"
+    }
+  }
+}

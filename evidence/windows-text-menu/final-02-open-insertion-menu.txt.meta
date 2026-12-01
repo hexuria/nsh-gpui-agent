@@ -1,0 +1,3 @@
+command=gpui-agent press @e58 --button secondary --no-read-back
+exit=0
+elapsed_ms=430.2
