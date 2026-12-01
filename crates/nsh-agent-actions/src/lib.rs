@@ -1010,6 +1010,15 @@ impl TextMenu {
         Self::PRESSABLE.contains(&word)
     }
 
+    /// A menu of `kind` over `field` with fixed item words `items`; `None`
+    /// for a kind outside [`TextMenu::SELECTION`], [`TextMenu::INSERTION`]
+    /// and [`TextMenu::EDIT`].
+    pub fn new(kind: &'static str, field: Option<NodeId>, items: Vec<String>) -> Option<Self> {
+        [Self::SELECTION, Self::INSERTION, Self::EDIT]
+            .contains(&kind)
+            .then_some(Self { kind, field, items })
+    }
+
     /// The menu a host's bridge answered as `[kind, field, item, item, …]`
     /// (`field` the input's node id, empty when it is not known): none for
     /// an answer without both, a kind it does not know or a field that is
@@ -1025,11 +1034,7 @@ impl TextMenu {
             "" => None,
             id => Some(id.parse::<NodeId>().ok()?),
         };
-        Some(TextMenu {
-            kind,
-            field,
-            items: items.to_vec(),
-        })
+        Self::new(kind, field, items.to_vec())
     }
 }
 

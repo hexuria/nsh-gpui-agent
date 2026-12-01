@@ -8,7 +8,9 @@
 //! main-queue block). Installing `NSNotificationCenter` observers for
 //! `NSMenuDidBeginTrackingNotification` and `NSMenuDidEndTrackingNotification`
 //! lets the strict driver observe open text menus read-only and press items
-//! through AppKit's menu action path.
+//! through AppKit's menu action path. The two process-wide observers live for
+//! the process once the opt-in strict worker installs them; they retain only
+//! their tiny blocks, never menus or surfaces.
 
 use std::{cell::RefCell, ptr::NonNull, rc::Rc};
 
@@ -282,11 +284,7 @@ pub(crate) fn build_text_menu(
             .map(|item| selector_word(item.selector.as_deref()).to_owned())
             .collect()
     };
-    let mut values = Vec::with_capacity(words.len() + 2);
-    values.push(kind.to_owned());
-    values.push(field.map_or_else(String::new, |id| id.to_string()));
-    values.extend(words);
-    TextMenu::from_strings(&values).expect("kind and optional field id are always valid")
+    TextMenu::new(kind, field, words).expect("kind and optional field id are always valid")
 }
 
 /// Resolves the index in `items` for a press on `word`, refusing non-pressable
