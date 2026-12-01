@@ -1338,6 +1338,9 @@ impl Agent {
             CopiedSelection::NotApplicable
         };
         self.native.press_text_menu_item(word)?;
+        // Windows can move its clipboard sequence several times while one
+        // logical copy writes its formats; take the generation only after
+        // the host has settled, not partway through that write.
         let settled = self.settled();
         self.record_copied_clip(copying, before, selected);
         settled
@@ -2081,8 +2084,8 @@ impl Agent {
             CopiedSelection::NotApplicable
         };
         self.native.press_keys(keys)?;
-        // Clipboard writes can finish in pieces; ownership must use the
-        // generation after the host settles.
+        // As in the text-menu path, clipboard writes can finish in pieces;
+        // ownership must use the generation after the host settles.
         let settled = self.settled();
         self.record_copied_clip(copying, before, selected);
         settled
