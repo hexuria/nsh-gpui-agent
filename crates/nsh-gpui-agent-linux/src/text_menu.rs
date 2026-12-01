@@ -78,11 +78,14 @@ pub(crate) fn press_text_menu_item(
         FixedItemState::Disabled => return Err(format!("`{word}` is disabled in the text menu")),
         FixedItemState::Enabled => {}
     }
+    // GTK's model buttons close the menu before activating their row's
+    // action. Keep that order: some actions inspect or replace the state the
+    // open popover/grab would otherwise still own.
+    active.popover.popdown();
     active
         .target
         .activate_action(action, None)
         .map_err(|_| format!("the text menu did not take `{word}`"))?;
-    active.popover.popdown();
     Ok(())
 }
 
@@ -333,12 +336,6 @@ fn is_nshpopup_action(action: &str) -> bool {
     action == "nshpopup" || action.starts_with("nshpopup.")
 }
 
-fn is_selection_menu_item(action: &str) -> bool {
-    action
-        .strip_prefix("selection-menu.item-")
-        .is_some_and(|index| !index.is_empty() && index.bytes().all(|b| b.is_ascii_digit()))
-}
-
 fn input_fixed_enabled(action: &str, state: InputMenuState) -> bool {
     match action {
         "clipboard.cut" => state.selected && state.editable,
@@ -378,18 +375,15 @@ fn edit_items(entries: &[MenuEntry]) -> Vec<String> {
 }
 
 fn credible_edit_entries(entries: &[MenuEntry]) -> bool {
-    let mut fixed = false;
-    entries.iter().all(|entry| {
-        let Some(action) = entry.action.as_deref() else {
-            return false;
-        };
-        if matches!(action, "clipboard.copy" | "selection.select-all") {
-            fixed = true;
-            true
-        } else {
-            is_selection_menu_item(action)
-        }
-    }) && fixed
+    // One fixed clipboard/selection action makes the popover credible as a
+    // text-edit menu. Unknown rows do not disqualify it: the contract keeps
+    // them visible as `other` rather than exposing their action or title.
+    entries.iter().any(|entry| {
+        matches!(
+            entry.action.as_deref(),
+            Some("clipboard.cut" | "clipboard.copy" | "clipboard.paste" | "selection.select-all")
+        )
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -519,15 +513,6 @@ mod tests {
     }
 
     #[test]
-    fn selection_menu_item_names_are_strictly_recognized() {
-        assert!(is_selection_menu_item("selection-menu.item-0"));
-        assert!(is_selection_menu_item("selection-menu.item-012"));
-        assert!(!is_selection_menu_item("selection-menu.item-"));
-        assert!(!is_selection_menu_item("selection-menu.item-1x"));
-        assert!(!is_selection_menu_item("selection-menu.other-1"));
-    }
-
-    #[test]
     fn edit_menu_credibility_accepts_only_selectable_text_actions() {
         assert!(credible_edit_entries(&entries(&[
             "clipboard.copy",
@@ -535,12 +520,12 @@ mod tests {
             "selection-menu.item-0",
         ])));
         assert!(credible_edit_entries(&entries(&["selection.select-all"])));
-        assert!(!credible_edit_entries(&entries(&["selection-menu.item-0"])));
-        assert!(!credible_edit_entries(&entries(&["clipboard.cut"])));
-        assert!(!credible_edit_entries(&entries(&[
+        assert!(credible_edit_entries(&entries(&["clipboard.cut"])));
+        assert!(credible_edit_entries(&entries(&[
             "clipboard.copy",
             "vendor.action",
         ])));
+        assert!(!credible_edit_entries(&entries(&["selection-menu.item-0"])));
         assert!(!credible_edit_entries(&[entry(None)]));
         assert!(!credible_edit_entries(&[]));
     }
@@ -569,6 +554,12 @@ mod tests {
             input_items(&all, state(true, true, false, false), false),
             vec!["cut", "copy"]
         );
+    }
+
+    #[test]
+    fn edit_menus_project_unknown_rows_as_other() {
+        let menu = entries(&["clipboard.copy", "vendor.action", "selection.select-all"]);
+        assert_eq!(edit_items(&menu), vec!["copy", "other", "select-all"]);
     }
 
     #[test]

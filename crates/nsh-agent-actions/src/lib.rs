@@ -1335,8 +1335,12 @@ impl Agent {
             CopiedSelection::Unknown
         };
         self.native.press_text_menu_item(word)?;
+        // Windows can move its clipboard sequence several times while one
+        // logical copy writes its formats; take the generation only after
+        // the host has settled, not partway through that write.
+        let settled = self.settled();
         self.record_copied_clip(copying, before, selected);
-        self.settled()
+        settled
     }
 
     /// The selections of inputs `ids` as the platform holds them
@@ -2077,8 +2081,11 @@ impl Agent {
             CopiedSelection::Unknown
         };
         self.native.press_keys(keys)?;
+        // As in the text-menu path, clipboard writes can finish in pieces;
+        // ownership must use the generation after the host settles.
+        let settled = self.settled();
         self.record_copied_clip(copying, before, selected);
-        self.settled()
+        settled
     }
 
     fn selected_input_text(&self, node: &SemanticNode, id: NodeId) -> CopiedSelection {
@@ -2094,16 +2101,24 @@ impl Agent {
     }
 
     fn record_copied_clip(&self, copying: bool, before: Option<u64>, selected: CopiedSelection) {
+        if !copying {
+            return;
+        }
+        let (Some(before), Some(after)) = (before, self.native.clipboard_generation()) else {
+            return;
+        };
+        if after == before {
+            return;
+        }
         let clip_is_selection = match selected {
             CopiedSelection::Unknown => true,
             CopiedSelection::EmptyOrInvalid => false,
             CopiedSelection::Text(text) => self.native.clipboard_text_is(&text) != Some(false),
         };
-        if copying
-            && clip_is_selection
-            && let (Some(before), Some(after)) = (before, self.native.clipboard_generation())
-            && after != before
-        {
+        // Bracket the text proof with the generation it claims: another write
+        // between the comparison and the ownership record must not be taken
+        // for this run's clip.
+        if clip_is_selection && self.native.clipboard_generation() == Some(after) {
             *self
                 .agent_clip
                 .lock()
