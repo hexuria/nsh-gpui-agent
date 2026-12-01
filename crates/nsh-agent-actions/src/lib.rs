@@ -310,11 +310,9 @@ struct TargetGeometry {
 /// What a targeted input had selected before a copy or cut, when the platform
 /// reports input selections.
 enum CopiedSelection {
-    /// The copy is not from an input (for example selectable non-input text),
-    /// so a clipboard generation advance after the copy action suffices.
-    NotApplicable,
-    /// An input's selection could not be queried, so ownership cannot be
-    /// proved against the copied text.
+    /// The copied text could not be proved: either the copy is not from an
+    /// input whose selection is visible, or that selection could not be
+    /// queried.
     Unknown,
     /// The input had an empty or out-of-range selection (nothing to copy), so
     /// a generation advance cannot be this agent's write.
@@ -1331,11 +1329,11 @@ impl Agent {
         // `menu.field == None` and must not inspect an unrelated focused input.
         let selected = if before.is_some()
             && let (Some(field), Some(nodes)) = (menu.field, nodes.as_deref())
-            && let Some(node) = nodes.iter().find(|node| node.id == field && node.input)
+            && let Some(_) = nodes.iter().find(|node| node.id == field && node.input)
         {
-            self.selected_input_text(node, field)
+            self.selected_input_text(field)
         } else {
-            CopiedSelection::NotApplicable
+            CopiedSelection::Unknown
         };
         self.native.press_text_menu_item(word)?;
         // Windows can move its clipboard sequence several times while one
@@ -2079,9 +2077,9 @@ impl Agent {
             .then(|| self.native.clipboard_generation())
             .flatten();
         let selected = if before.is_some() && node.input {
-            self.selected_input_text(node, id)
+            self.selected_input_text(id)
         } else {
-            CopiedSelection::NotApplicable
+            CopiedSelection::Unknown
         };
         self.native.press_keys(keys)?;
         // As in the text-menu path, clipboard writes can finish in pieces;
@@ -2091,13 +2089,14 @@ impl Agent {
         settled
     }
 
-    fn selected_input_text(&self, node: &SemanticNode, id: NodeId) -> CopiedSelection {
+    fn selected_input_text(&self, id: NodeId) -> CopiedSelection {
         let Some(&(start, end)) = self.native.input_selections(&[id]).get(&id) else {
             return CopiedSelection::Unknown;
         };
-        let native_text = self.native.input_text(id);
-        let value = native_text.as_deref().or(node.value.as_deref());
-        match value.and_then(|value| utf16_slice(value, start, end)) {
+        let Some(native_text) = self.native.input_text(id) else {
+            return CopiedSelection::Unknown;
+        };
+        match utf16_slice(&native_text, start, end) {
             Some(text) if !text.is_empty() => CopiedSelection::Text(text),
             _ => CopiedSelection::EmptyOrInvalid,
         }
@@ -2114,7 +2113,6 @@ impl Agent {
             return;
         }
         let clip_is_selection = match selected {
-            CopiedSelection::NotApplicable => true,
             CopiedSelection::Unknown | CopiedSelection::EmptyOrInvalid => false,
             CopiedSelection::Text(text) => self.native.clipboard_text_is(&text) == Some(true),
         };
