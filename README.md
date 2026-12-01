@@ -494,6 +494,11 @@ favorites on both. Before the first bundle mounts, a live coordinate press
 returns exactly `native surface is unavailable` on both. Phones do not
 advertise hover or viewport resizing.
 
+Input snapshots carry ordered UTF-16 `selection: start-end` states. Clipboard ownership proof uses the general
+pasteboard's `changeCount` and compares clipboard text inside the platform process. UIKit does not currently expose
+enough native edit-menu state through the pinned fork, so `system-text-menu` remains absent on iOS rather than
+projecting guesses.
+
 Semantic IDs can go stale across navigation: after a click navigates, take a fresh
 snapshot before choosing the next ID, or a stale ID can return `target_gone`. Offscreen
 nodes, including duplicate header rows with zero-size bounds, can fail `press`
