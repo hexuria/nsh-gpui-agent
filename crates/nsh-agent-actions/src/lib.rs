@@ -310,8 +310,11 @@ struct TargetGeometry {
 /// What a targeted input had selected before a copy or cut, when the platform
 /// reports input selections.
 enum CopiedSelection {
-    /// Selection could not be queried, or the copy is not from an input (e.g.
-    /// selectable non-input text), so a clipboard generation advance suffices.
+    /// The copy is not from an input (for example selectable non-input text),
+    /// so a clipboard generation advance after the copy action suffices.
+    NotApplicable,
+    /// An input's selection could not be queried, so ownership cannot be
+    /// proved against the copied text.
     Unknown,
     /// The input had an empty or out-of-range selection (nothing to copy), so
     /// a generation advance cannot be this agent's write.
@@ -1332,7 +1335,7 @@ impl Agent {
         {
             self.selected_input_text(node, field)
         } else {
-            CopiedSelection::Unknown
+            CopiedSelection::NotApplicable
         };
         self.native.press_text_menu_item(word)?;
         // Windows can move its clipboard sequence several times while one
@@ -2078,7 +2081,7 @@ impl Agent {
         let selected = if before.is_some() && node.input {
             self.selected_input_text(node, id)
         } else {
-            CopiedSelection::Unknown
+            CopiedSelection::NotApplicable
         };
         self.native.press_keys(keys)?;
         // As in the text-menu path, clipboard writes can finish in pieces;
@@ -2111,9 +2114,9 @@ impl Agent {
             return;
         }
         let clip_is_selection = match selected {
-            CopiedSelection::Unknown => true,
-            CopiedSelection::EmptyOrInvalid => false,
-            CopiedSelection::Text(text) => self.native.clipboard_text_is(&text) != Some(false),
+            CopiedSelection::NotApplicable => true,
+            CopiedSelection::Unknown | CopiedSelection::EmptyOrInvalid => false,
+            CopiedSelection::Text(text) => self.native.clipboard_text_is(&text) == Some(true),
         };
         // Bracket the text proof with the generation it claims: another write
         // between the comparison and the ownership record must not be taken
