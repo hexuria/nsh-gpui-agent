@@ -435,22 +435,11 @@ fn synthesized(stroke: nsh_core::keymap::Keystroke) -> Option<Synthesized> {
         K::Char('a') if m.ctrl && !m.alt && !m.cmd => Synthesized::SelectAll,
         K::Char('z') if m.ctrl && !m.alt && !m.cmd => Synthesized::Undo { redo: m.shift },
         K::Char(c) if plain => Synthesized::Char(if m.shift { shifted(c) } else { c }),
+        // The non-XTest fallback delivers only Escape and Left through the
+        // window/navigation key path; other movement keys would be silently
+        // dropped there, so validation must refuse them honestly.
         K::Escape => Synthesized::Back(gdk::Key::Escape),
         K::Left => Synthesized::Back(gdk::Key::Left),
-        K::Right => Synthesized::Back(gdk::Key::Right),
-        K::Up => Synthesized::Back(gdk::Key::Up),
-        K::Down => Synthesized::Back(gdk::Key::Down),
-        K::Tab => Synthesized::Back(if m.shift {
-            gdk::Key::ISO_Left_Tab
-        } else {
-            gdk::Key::Tab
-        }),
-        K::Home => Synthesized::Back(gdk::Key::Home),
-        K::End => Synthesized::Back(gdk::Key::End),
-        K::PageUp => Synthesized::Back(gdk::Key::Page_Up),
-        K::PageDown => Synthesized::Back(gdk::Key::Page_Down),
-        K::Delete => Synthesized::Back(gdk::Key::Delete),
-        K::Insert => Synthesized::Back(gdk::Key::Insert),
         _ => return None,
     })
 }
@@ -592,17 +581,15 @@ mod tests {
             Some(Synthesized::Undo { redo: true })
         ));
         assert!(matches!(
-            synthesized(Keystroke::parse("Tab", Os::Linux).unwrap()),
-            Some(Synthesized::Back(gdk::Key::Tab))
+            synthesized(Keystroke::parse("Escape", Os::Linux).unwrap()),
+            Some(Synthesized::Back(gdk::Key::Escape))
         ));
         assert!(matches!(
-            synthesized(Keystroke::parse("Right", Os::Linux).unwrap()),
-            Some(Synthesized::Back(gdk::Key::Right))
+            synthesized(Keystroke::parse("Left", Os::Linux).unwrap()),
+            Some(Synthesized::Back(gdk::Key::Left))
         ));
-        assert!(matches!(
-            synthesized(Keystroke::parse("shift+Tab", Os::Linux).unwrap()),
-            Some(Synthesized::Back(gdk::Key::ISO_Left_Tab))
-        ));
+        assert!(synthesized(Keystroke::parse("Tab", Os::Linux).unwrap()).is_none());
+        assert!(synthesized(Keystroke::parse("Right", Os::Linux).unwrap()).is_none());
         assert!(synthesized(Keystroke::parse("F12", Os::Linux).unwrap()).is_none());
         assert!(Keystroke::parse("", Os::Linux).is_err());
     }

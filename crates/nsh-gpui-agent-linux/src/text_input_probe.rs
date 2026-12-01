@@ -22,8 +22,12 @@ const CLIPBOARD_READ: Duration = Duration::from_secs(2);
 ///
 /// The signal connection lives with GDK's process-wide clipboard, but its
 /// closure holds only a weak counter: no surface, widget or native driver is
-/// retained. Installation and every GDK object access happen on the GTK main
-/// thread; workers read only the atomics.
+/// retained. Although the signal is documented as an ownership change, GTK's
+/// clipboard emits it from every backend/local claim, including a same-owner
+/// or mutated-content claim; writes before installation cannot become this
+/// run's owned clip, so the process-local count only has to move from then on.
+/// Installation and every GDK object access happen on the GTK main thread;
+/// workers read only the atomics.
 pub(crate) struct ClipboardProbe {
     generation: AtomicU64,
     installed: AtomicBool,
@@ -169,9 +173,12 @@ impl Editor {
 
     pub(crate) fn masked(&self) -> bool {
         match self {
-            // `gtk::Text`'s inherent `is_visible` is its text-visibility
-            // (password) property, not widget visibility.
-            Self::Line(text) => !gtk::Text::is_visible(text),
+            // Visibility can be toggled in the field's menu; the input's
+            // purpose keeps the semantic password/PIN identity.
+            Self::Line(text) => matches!(
+                text.input_purpose(),
+                gtk::InputPurpose::Password | gtk::InputPurpose::Pin
+            ),
             Self::Area(_) => false,
         }
     }
