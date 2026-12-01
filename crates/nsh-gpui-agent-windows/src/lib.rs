@@ -252,6 +252,7 @@ impl StrictNative for WindowsNative {
         if self.native.system_menu_open() {
             return Err("no text menu shows".to_owned());
         }
+        let word = word.to_owned();
         self.on_main(move |surface| {
             let menu = surface
                 .edit_menu()
