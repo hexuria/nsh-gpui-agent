@@ -2375,6 +2375,9 @@ mod tests {
         let mut native = SnapshotNative::new(true, None, false);
         native.generation = Some(generation.clone());
         native.copies = copies;
+        nodes[2].value = Some("hello".into());
+        native.selection = Some((0, 5));
+        native.clip_text_is = Some(true);
         edit(&mut nodes[2], &mut native);
         let keys = native.keys.clone();
         let host =
@@ -2517,16 +2520,21 @@ mod tests {
 
     #[test]
     fn a_copy_is_this_runs_when_the_clip_is_the_selected_text() {
-        for clip_text_is in [Some(true), None] {
-            let (mut host, keys) = selected_code_host((0, 9), clip_text_is);
-            host.dispatch(&Op::key("visible", "mod+c")).unwrap();
-            host.dispatch(&Op::key("visible", "mod+v")).unwrap();
-            assert_eq!(
-                *keys.lock().unwrap(),
-                ["mod+c", "mod+v"],
-                "{clip_text_is:?}"
-            );
-        }
+        let (mut host, keys) = selected_code_host((0, 9), Some(true));
+        host.dispatch(&Op::key("visible", "mod+c")).unwrap();
+        host.dispatch(&Op::key("visible", "mod+v")).unwrap();
+        assert_eq!(*keys.lock().unwrap(), ["mod+c", "mod+v"]);
+    }
+
+    #[test]
+    fn a_copy_whose_clip_cannot_be_compared_stays_anothers() {
+        // The generation moved and the selection is known, but the platform
+        // cannot prove that the clipboard holds that selection: fail closed.
+        let (mut host, keys) = selected_code_host((0, 9), None);
+        host.dispatch(&Op::key("visible", "mod+c")).unwrap();
+        let reply = format!("{:?}", host.dispatch(&Op::key("visible", "mod+v")));
+        assert!(reply.contains("pastes the system clipboard"), "{reply}");
+        assert_eq!(*keys.lock().unwrap(), ["mod+c"]);
     }
 
     #[test]

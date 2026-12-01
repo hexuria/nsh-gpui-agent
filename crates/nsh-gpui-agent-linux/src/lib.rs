@@ -2,13 +2,18 @@
 
 #![cfg(target_os = "linux")]
 
+mod text_input_probe;
+mod text_menu;
+
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
 };
 use std::time::Duration;
 
-use nsh_agent_actions::{Agent, NATIVE_KEYBINDING_UNSUPPORTED, SemanticKeybinding, StrictNative};
+use nsh_agent_actions::{
+    Agent, NATIVE_KEYBINDING_UNSUPPORTED, SemanticKeybinding, SemanticScene, StrictNative, TextMenu,
+};
 use nsh_core::{
     NodeId,
     desktop::{MenuItem, WindowState},
@@ -45,9 +50,13 @@ fn opened(opened: &OpenedSurface<'_>) -> Option<SurfaceAttachment> {
     }
     let model = Arc::new(Model::default());
     let alive = Arc::new(AtomicBool::new(true));
+    let clipboard = text_input_probe::ClipboardProbe::new();
+    text_input_probe::ClipboardProbe::install(&clipboard);
     let native = LinuxNative {
         native: surface.native(),
         surface,
+        model: model.clone(),
+        clipboard,
         window: Mutex::new(nsh_core::ROOT_ID),
         alive: alive.clone(),
     };
@@ -80,6 +89,8 @@ fn opened(opened: &OpenedSurface<'_>) -> Option<SurfaceAttachment> {
 struct LinuxNative {
     native: Box<dyn Native>,
     surface: DevSurface,
+    model: Arc<Model>,
+    clipboard: Arc<text_input_probe::ClipboardProbe>,
     /// The window input targets (`target_window`): hit tests and resizes
     /// go to it too ([`nsh_core::ROOT_ID`]: the main window).
     window: Mutex<NodeId>,
@@ -179,6 +190,49 @@ impl StrictNative for LinuxNative {
             .on_main(move |surface| fire_menu_keybinding(surface, &binding))
             .unwrap_or_else(|| Err("the window is gone".into()))
     }
+
+    fn text_menu(&self) -> Option<TextMenu> {
+        if !self.available() || self.native.system_menu_open() {
+            return None;
+        }
+        let nodes = self.model.semantic_tree().ok()?;
+        let input_ids = input_ids(&nodes);
+        self.surface
+            .on_main(move |surface| text_menu::current_text_menu(&surface, &input_ids))
+            .flatten()
+    }
+
+    fn press_text_menu_item(&self, word: &str) -> Result<(), String> {
+        if !self.available() {
+            return Err("the window is gone".to_owned());
+        }
+        if self.native.system_menu_open() {
+            return Err("no text menu shows".to_owned());
+        }
+        let word = word.to_owned();
+        let input_ids = input_ids(&self.model.semantic_tree().unwrap_or_default());
+        self.surface
+            .on_main(move |surface| text_menu::press_text_menu_item(&surface, &input_ids, &word))
+            .unwrap_or_else(|| Err("the window is gone".to_owned()))
+    }
+
+    fn clipboard_generation(&self) -> Option<u64> {
+        self.clipboard.generation()
+    }
+
+    fn clipboard_text_is(&self, text: &str) -> Option<bool> {
+        text_input_probe::clipboard_text_is(text)
+    }
+
+    fn input_selections(&self, ids: &[NodeId]) -> std::collections::HashMap<NodeId, (u32, u32)> {
+        if ids.is_empty() || !self.available() {
+            return std::collections::HashMap::new();
+        }
+        let ids = ids.to_vec();
+        self.surface
+            .on_main(move |surface| text_input_probe::input_selections(&surface, &ids))
+            .unwrap_or_default()
+    }
 }
 
 impl Native for LinuxNative {
@@ -244,7 +298,15 @@ impl Native for LinuxNative {
         self.native.choose_menu_item(path)
     }
     fn close_menu(&self) -> Result<(), String> {
-        self.native.close_menu()
+        match self.native.close_menu() {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                let ids = input_ids(&self.model.semantic_tree().unwrap_or_default());
+                self.surface
+                    .on_main(move |surface| text_menu::close_text_menu(&surface, &ids))
+                    .unwrap_or(Err(error))
+            }
+        }
     }
     fn system_menu_open(&self) -> bool {
         self.native.system_menu_open()
@@ -339,6 +401,14 @@ impl Native for LinuxNative {
     }
 }
 
+fn input_ids(nodes: &[nsh_agent_actions::SemanticNode]) -> Vec<NodeId> {
+    nodes
+        .iter()
+        .filter(|node| node.input)
+        .map(|node| node.id)
+        .collect()
+}
+
 fn viewport_window_dimension(requested: Points, window: i32, content: i32) -> i32 {
     (requested.0.round() as i32)
         .saturating_add(window.saturating_sub(content))
@@ -365,22 +435,11 @@ fn synthesized(stroke: nsh_core::keymap::Keystroke) -> Option<Synthesized> {
         K::Char('a') if m.ctrl && !m.alt && !m.cmd => Synthesized::SelectAll,
         K::Char('z') if m.ctrl && !m.alt && !m.cmd => Synthesized::Undo { redo: m.shift },
         K::Char(c) if plain => Synthesized::Char(if m.shift { shifted(c) } else { c }),
+        // The non-XTest fallback delivers only Escape and Left through the
+        // window/navigation key path; other movement keys would be silently
+        // dropped there, so validation must refuse them honestly.
         K::Escape => Synthesized::Back(gdk::Key::Escape),
         K::Left => Synthesized::Back(gdk::Key::Left),
-        K::Right => Synthesized::Back(gdk::Key::Right),
-        K::Up => Synthesized::Back(gdk::Key::Up),
-        K::Down => Synthesized::Back(gdk::Key::Down),
-        K::Tab => Synthesized::Back(if m.shift {
-            gdk::Key::ISO_Left_Tab
-        } else {
-            gdk::Key::Tab
-        }),
-        K::Home => Synthesized::Back(gdk::Key::Home),
-        K::End => Synthesized::Back(gdk::Key::End),
-        K::PageUp => Synthesized::Back(gdk::Key::Page_Up),
-        K::PageDown => Synthesized::Back(gdk::Key::Page_Down),
-        K::Delete => Synthesized::Back(gdk::Key::Delete),
-        K::Insert => Synthesized::Back(gdk::Key::Insert),
         _ => return None,
     })
 }
@@ -522,17 +581,15 @@ mod tests {
             Some(Synthesized::Undo { redo: true })
         ));
         assert!(matches!(
-            synthesized(Keystroke::parse("Tab", Os::Linux).unwrap()),
-            Some(Synthesized::Back(gdk::Key::Tab))
+            synthesized(Keystroke::parse("Escape", Os::Linux).unwrap()),
+            Some(Synthesized::Back(gdk::Key::Escape))
         ));
         assert!(matches!(
-            synthesized(Keystroke::parse("Right", Os::Linux).unwrap()),
-            Some(Synthesized::Back(gdk::Key::Right))
+            synthesized(Keystroke::parse("Left", Os::Linux).unwrap()),
+            Some(Synthesized::Back(gdk::Key::Left))
         ));
-        assert!(matches!(
-            synthesized(Keystroke::parse("shift+Tab", Os::Linux).unwrap()),
-            Some(Synthesized::Back(gdk::Key::ISO_Left_Tab))
-        ));
+        assert!(synthesized(Keystroke::parse("Tab", Os::Linux).unwrap()).is_none());
+        assert!(synthesized(Keystroke::parse("Right", Os::Linux).unwrap()).is_none());
         assert!(synthesized(Keystroke::parse("F12", Os::Linux).unwrap()).is_none());
         assert!(Keystroke::parse("", Os::Linux).is_err());
     }

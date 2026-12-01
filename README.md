@@ -35,7 +35,7 @@ Upstream NSH on its own does not have the required doors.
 | Branch | `gpui-agent` |
 | What it is | An upstream release of `longbridge/nsh` plus a small set of doors, and nothing else |
 | Upstream release it sits on | `v0.6.1` (`2f51d8611`) |
-| Dependency pin (`Cargo.toml`, every `nsh-*` crate) | [`365864ba8`](https://github.com/hexuria/nsh/commit/365864ba8a3e56189f9a4fcdaf1c874313fc028e) |
+| Dependency pin (`Cargo.toml`, every `nsh-*` crate) | [`0f30629ee`](https://github.com/hexuria/nsh/commit/0f30629eef612af3547c88c05af7db8ca2b68778) |
 | The doors | `SOCKET.md` at the root of that branch lists every one |
 
 A *door* is a small change that makes something in NSH public: an accessor, or a hook that calls out. A door holds
@@ -46,7 +46,7 @@ The branch is rebased onto each new upstream release, so depend on a commit, not
 
 ```toml
 [dependencies]
-nsh-testing = { git = "https://github.com/hexuria/nsh", rev = "365864ba8a3e56189f9a4fcdaf1c874313fc028e", default-features = false, features = ["agent"] }
+nsh-testing = { git = "https://github.com/hexuria/nsh", rev = "0f30629eef612af3547c88c05af7db8ca2b68778", default-features = false, features = ["agent"] }
 ```
 
 ## Using it from an app
@@ -61,7 +61,7 @@ checkout for both entries:
 [dependencies]
 # A relative path while testing this clone, or git + rev for a pinned commit.
 nsh-gpui-agent-android = { path = "../nsh-gpui-agent/crates/nsh-gpui-agent-android" }
-nsh-testing = { git = "https://github.com/hexuria/nsh", rev = "365864ba8a3e56189f9a4fcdaf1c874313fc028e", default-features = false, features = ["agent"] }
+nsh-testing = { git = "https://github.com/hexuria/nsh", rev = "0f30629eef612af3547c88c05af7db8ca2b68778", default-features = false, features = ["agent"] }
 ```
 
 Do not omit the direct `nsh-testing` dependency merely because the crate's Rust code does not name it: without a
@@ -150,6 +150,20 @@ Use the same address and token with `gpui-agent` in another terminal. An app wit
 precedence over `NSH_RUNTIME`: link `nsh-gpui-agent-linux` into that host and call `install()` before opening
 surfaces. The hook retains its worker until the surface closes; without the opt-in environment no server starts.
 The ordinary NSH host, Linux native test driver and `nsh test` path are unchanged.
+
+While GTK's editing menu is open over an input, or NSH's selectable-text menu is open, a Linux snapshot ends with
+`system-text-menu` as on macOS and Android: role `menu`, fixed item ids such as `system-text-menu-copy`, and no item
+titles. Menus are classified only by their GTK action names; application popup menus under `nshpopup` are excluded.
+Pressing Cut, Copy, Paste or Select All verifies the visible menu and activates the same GTK action its menu row links
+to, then closes the popover. Cut and Copy are refused over masked fields, and Paste requires a clipboard clip this run
+created. Input snapshots also carry UTF-16 selection states. Linux has no clipboard sequence-number API, so ownership
+uses a process-local counter advanced by GDK's clipboard `changed` signal together with same-text comparison; if that
+observer cannot be installed the platform honestly reports that it cannot prove ownership. Simulated secondary clicks
+need the companion NSH integration-branch change that invokes GTK's public `menu.popup` action for text fields; without
+that revision, real user-opened and NSH selectable-text menus are still observed, but an agent's simulated right-click
+cannot open GTK's input menu. GMenu models do not expose the enabled state of arbitrary rows, so nonstandard rows are
+reported only as `other`; whether the fixed editing rows are reported is derived from the input's selection, editable
+state, text and clipboard formats instead.
 
 The Linux move was exercised under Xvfb with the same buwiz gallery source and fresh app storage on both hosts:
 hello, snapshots, click, typing/Backspace (including native focus preservation), rejected F12, menu shortcut,
