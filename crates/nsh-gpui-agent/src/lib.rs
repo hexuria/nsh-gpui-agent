@@ -2305,11 +2305,10 @@ mod tests {
     }
 
     #[test]
-    fn edit_menu_copy_claims_clipboard_while_unrelated_input_has_bare_caret() {
+    fn edit_menu_copy_without_selected_input_text_stays_anothers() {
         // Selectable non-input text opens `TextMenu::EDIT` with `field: None`.
-        // Even while an unmasked input holds focus with a bare caret `(2, 2)`,
-        // copying through the edit menu must claim clipboard ownership when the
-        // clipboard generation advances.
+        // The agent does not know what that copy wrote, so a generation advance
+        // alone is not proof against a foreign write in the settling window.
         let (mut host, _, _) = generation_host_with(true, |node, native| {
             node.value = Some("unrelated".into());
             *native.focused.lock().unwrap() = Some(3);
@@ -2320,7 +2319,11 @@ mod tests {
             );
         });
         host.dispatch(&Op::click("system-text-menu-copy")).unwrap();
-        host.dispatch(&Op::click("system-text-menu-paste")).unwrap();
+        let reply = format!("{:?}", host.dispatch(&Op::click("system-text-menu-paste")));
+        assert!(
+            reply.contains("clipboard was not set by this run"),
+            "{reply}"
+        );
     }
 
     #[test]
@@ -2376,6 +2379,7 @@ mod tests {
         native.generation = Some(generation.clone());
         native.copies = copies;
         nodes[2].value = Some("hello".into());
+        native.input = Some("hello".into());
         native.selection = Some((0, 5));
         native.clip_text_is = Some(true);
         edit(&mut nodes[2], &mut native);
@@ -2512,6 +2516,7 @@ mod tests {
     ) -> (NshAgentHost, Arc<std::sync::Mutex<Vec<String>>>) {
         let (host, keys, _) = generation_host_with(true, |node, native| {
             node.value = Some("123456789".into());
+            native.input = Some("123456789".into());
             native.selection = Some(selection);
             native.clip_text_is = clip_text_is;
         });
@@ -2567,6 +2572,22 @@ mod tests {
         let (mut host, keys, _) = generation_host_with(true, |node, native| {
             node.value = Some("stale value".into());
             native.input = Some(String::new());
+            native.selection = Some((0, 5));
+            native.clip_text_is = Some(true);
+        });
+        host.dispatch(&Op::key("visible", "mod+c")).unwrap();
+        let reply = format!("{:?}", host.dispatch(&Op::key("visible", "mod+v")));
+        assert!(reply.contains("pastes the system clipboard"), "{reply}");
+        assert_eq!(*keys.lock().unwrap(), ["mod+c"]);
+    }
+
+    #[test]
+    fn unavailable_live_input_text_does_not_fall_back_to_stale_node_value() {
+        // `None` means the platform could not answer. The stale semantic value
+        // is not proof of what the copy wrote.
+        let (mut host, keys, _) = generation_host_with(true, |node, native| {
+            node.value = Some("stale value".into());
+            native.input = None;
             native.selection = Some((0, 5));
             native.clip_text_is = Some(true);
         });

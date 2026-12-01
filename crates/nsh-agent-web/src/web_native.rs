@@ -124,6 +124,16 @@ impl WebScene {
         self.page("input_text", json!({"id":id})).ok().flatten()
     }
 
+    pub(crate) fn input_selections(
+        &self,
+        ids: &[NodeId],
+    ) -> std::collections::HashMap<NodeId, (u32, u32)> {
+        let answered: std::collections::HashMap<u32, (u32, u32)> = self
+            .page("input_selections", json!({ "ids": ids }))
+            .unwrap_or_default();
+        strict_input_selections(ids, answered)
+    }
+
     pub(crate) fn viewport(&self) -> Size<Points> {
         let [width, height] = self
             .query::<[f32; 2]>(SceneQuery::Viewport)
@@ -157,6 +167,18 @@ impl WebScene {
         )?;
         serde_json::from_value(value).map_err(|e| format!("the page answered oddly: {e}"))
     }
+}
+
+/// Keeps only requested, strictly ordered selections from a page answer.
+fn strict_input_selections(
+    requested: &[NodeId],
+    answered: std::collections::HashMap<NodeId, (u32, u32)>,
+) -> std::collections::HashMap<NodeId, (u32, u32)> {
+    let requested: std::collections::HashSet<_> = requested.iter().copied().collect();
+    answered
+        .into_iter()
+        .filter(|(id, (start, end))| requested.contains(id) && start <= end)
+        .collect()
 }
 
 /// Modifier bits of the protocol's input events.
@@ -719,6 +741,10 @@ impl nsh_agent_actions::StrictNative for WebNative {
     fn app_focused(&self) -> bool {
         self.agent && self.scene.app_focused()
     }
+
+    fn input_selections(&self, ids: &[NodeId]) -> std::collections::HashMap<NodeId, (u32, u32)> {
+        self.scene.input_selections(ids)
+    }
 }
 
 fn dispatch_right_click(
@@ -831,10 +857,18 @@ fn edit_if_allowed(
 mod tests {
     use super::{
         ALT, CTRL, SHIFT, browser_keys, dispatch_right_click, edit_if_allowed, hold_modifier_keys,
+        strict_input_selections,
     };
     use nsh_core::geometry::{Points, point};
     use serde_json::Value;
     use std::{cell::Cell, sync::Mutex};
+
+    #[test]
+    fn page_selection_answers_drop_unrequested_and_inverted_entries() {
+        let answered = std::collections::HashMap::from([(3, (2, 7)), (4, (7, 2)), (5, (1, 1))]);
+        let strict = strict_input_selections(&[3, 4], answered);
+        assert_eq!(strict, std::collections::HashMap::from([(3, (2, 7))]));
+    }
 
     #[test]
     fn refused_edits_leave_the_value_and_report_a_native_failure() {

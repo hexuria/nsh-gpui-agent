@@ -35,7 +35,7 @@ ctrlc = { version = "3.5", features = ["termination"] }
 libc = "0.2"
 nsh-cli = { git = "https://github.com/hexuria/nsh", rev = "0f30629eef612af3547c88c05af7db8ca2b68778" }
 objc2 = "0.6.5"
-objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "UIApplication", "UIGeometry", "UIKeyboardLayoutGuide", "UILayoutGuide", "UIResponder", "UITrackingLayoutGuide", "UIView", "UIWindow"] }
+objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "UIApplication", "UIGeometry", "UIKeyboardLayoutGuide", "UILayoutGuide", "UIPasteboard", "UIResponder", "UITrackingLayoutGuide", "UIView", "UIWindow"] }
 nsh-platform-linux = { git = "https://github.com/hexuria/nsh", rev = "0f30629eef612af3547c88c05af7db8ca2b68778", features = ["dev"] }
 nsh-linux-host = { git = "https://github.com/hexuria/nsh", rev = "0f30629eef612af3547c88c05af7db8ca2b68778" }
 nsh-platform-windows = { git = "https://github.com/hexuria/nsh", rev = "0f30629eef612af3547c88c05af7db8ca2b68778", features = ["dev"] }

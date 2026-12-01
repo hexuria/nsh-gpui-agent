@@ -18,7 +18,14 @@ use nsh_core::{
 };
 use nsh_platform_ios::dev::DevelopmentSurface;
 use nsh_testing::agent::{Key, Model, Native, OpenedSurface, SurfaceAttachment, SystemName};
-use objc2_ui_kit::{UIApplication, UIApplicationState, UIView};
+use objc2::{
+    Message, msg_send,
+    rc::Retained,
+    runtime::{AnyObject, NSObjectProtocol},
+    sel,
+};
+use objc2_foundation::NSString;
+use objc2_ui_kit::{UIApplication, UIApplicationState, UIPasteboard, UIView};
 
 /// Registers the iOS surface hook before the development host starts.
 ///
@@ -119,6 +126,36 @@ struct IosNative {
     guide_laid_out: AtomicBool,
 }
 
+/// The input editor in an input container (`None` outside one): NSH's
+/// `Field` or `Area`, both of which adopt UIKit's `UITextInput` contract.
+fn input_editor(view: &UIView) -> Option<Retained<UIView>> {
+    if view.respondsToSelector(sel!(selectedTextRange)) {
+        return Some(view.retain());
+    }
+    view.subviews()
+        .iter()
+        .find_map(|subview| input_editor(&subview))
+}
+
+/// The selection of an input editor, in UTF-16 units.
+fn input_selection(view: &UIView) -> Option<(u32, u32)> {
+    // SAFETY: `input_editor` returns only a view that answers
+    // `selectedTextRange`; NSH's input editors adopt `UITextInput`, whose
+    // positions and offsets use UTF-16 units.
+    unsafe {
+        let range: Option<Retained<AnyObject>> = msg_send![view, selectedTextRange];
+        let range = range?;
+        let beginning: Retained<AnyObject> = msg_send![view, beginningOfDocument];
+        let start: Retained<AnyObject> = msg_send![&range, start];
+        let end: Retained<AnyObject> = msg_send![&range, end];
+        let start: isize = msg_send![view, offsetFromPosition: &*beginning, toPosition: &*start];
+        let end: isize = msg_send![view, offsetFromPosition: &*beginning, toPosition: &*end];
+        let start = u32::try_from(start).ok()?;
+        let end = u32::try_from(end).ok()?;
+        (start <= end).then_some((start, end))
+    }
+}
+
 impl StrictNative for IosNative {
     fn available(&self) -> bool {
         self.alive.load(Ordering::Acquire)
@@ -206,6 +243,41 @@ impl StrictNative for IosNative {
             .unwrap_or(false)
             .then_some(())
             .ok_or_else(|| "the window is gone".to_owned())
+    }
+
+    fn input_selections(&self, ids: &[NodeId]) -> std::collections::HashMap<NodeId, (u32, u32)> {
+        self.surface
+            .with_views(move |_, _, mounted| {
+                ids.iter()
+                    .filter_map(|id| {
+                        let container = mounted.get(*id)?;
+                        let editor = input_editor(&container)?;
+                        Some((*id, input_selection(&editor)?))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn clipboard_generation(&self) -> Option<u64> {
+        self.surface
+            .with_views(|_, _, _| {
+                // SAFETY: read on the main queue through `with_views`; a
+                // nonnegative pasteboard change count is the platform's
+                // clipboard generation.
+                u64::try_from(unsafe { UIPasteboard::generalPasteboard().changeCount() }).ok()
+            })
+            .flatten()
+    }
+
+    fn clipboard_text_is(&self, text: &str) -> Option<bool> {
+        self.surface.with_views(move |_, _, _| {
+            // SAFETY: read on the main queue through `with_views`. The
+            // string itself stays inside the platform comparison.
+            let expected = NSString::from_str(text);
+            unsafe { UIPasteboard::generalPasteboard().string() }
+                .is_some_and(|clip| *clip == *expected)
+        })
     }
 }
 

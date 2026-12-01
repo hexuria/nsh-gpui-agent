@@ -409,7 +409,11 @@ because its old connection closes first. Tab input is synthetic DOM input;
 paste, screenshots, viewport changes and browser controls unavailable in buwiz remain unavailable.
 Rust-root Web apps are not supported in agent mode. The token and address stay in the CLI
 environment and are not passed to Chromium. Page hooks mask secure input reads; the plug's
-semantic reader masks secure values from raw screen snapshots.
+semantic reader masks secure values from raw screen snapshots. Web snapshots report input selections as ordered
+UTF-16 `selection: start-end` states where the DOM exposes them (textareas and text-like inputs; email inputs
+can have no DOM selection offsets). Browser-native edit/context menus are not
+exposed to page JavaScript, so `system-text-menu` stays absent; the browser also gives no clipboard writer or
+generation the page can trust, so clipboard-owned Paste remains refused rather than guessing.
 
 Page tests: `node --test crates/nsh-agent-web/src/page.test.mjs`.
 
@@ -504,6 +508,11 @@ keybindings on either host; its Button page exposes `alt-cmd-f`, which toggles
 favorites on both. Before the first bundle mounts, a live coordinate press
 returns exactly `native surface is unavailable` on both. Phones do not
 advertise hover or viewport resizing.
+
+Input snapshots carry ordered UTF-16 `selection: start-end` states. Clipboard ownership proof uses the general
+pasteboard's `changeCount` and compares clipboard text inside the platform process. UIKit does not currently expose
+enough native edit-menu state through the pinned fork, so `system-text-menu` remains absent on iOS rather than
+projecting guesses.
 
 Semantic IDs can go stale across navigation: after a click navigates, take a fresh
 snapshot before choosing the next ID, or a stale ID can return `target_gone`. Offscreen

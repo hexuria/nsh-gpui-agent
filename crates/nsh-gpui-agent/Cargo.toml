@@ -14,7 +14,7 @@ workspace = true
 [features]
 default = []
 dev-agent = []
-ios = ["dev-agent", "dep:nsh-platform-ios", "dep:objc2", "dep:objc2-core-foundation", "dep:objc2-ui-kit"]
+ios = ["dev-agent", "dep:nsh-platform-ios", "dep:objc2", "dep:objc2-core-foundation", "dep:objc2-foundation", "dep:objc2-ui-kit"]
 
 [dependencies]
 gpui-agent.workspace = true
@@ -28,6 +28,7 @@ log.workspace = true
 nsh-platform-ios = { workspace = true, optional = true }
 objc2 = { workspace = true, optional = true }
 objc2-core-foundation = { workspace = true, optional = true }
+objc2-foundation = { workspace = true, optional = true }
 objc2-ui-kit = { workspace = true, optional = true }
 
 [dev-dependencies]

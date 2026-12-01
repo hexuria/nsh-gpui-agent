@@ -318,6 +318,15 @@ test("a GPUI agent's page never answers a masked input's text", () => {
   assert.equal(player.testPage({ query: "input_text", id: 3 }), "hello");
 });
 
+test("input selections answer ordered UTF-16 offsets and omit unavailable selections", () => {
+  const { player } = fakePlayer();
+  const text = view(3, { _field: { selectionStart: 2, selectionEnd: 7, selectionDirection: "backward" } });
+  const email = view(4, { _field: { selectionStart: null } });
+  const missingField = view(5);
+  player.views = new Map([[3, text], [4, email], [5, missingField]]);
+  assert.deepEqual(player.testPage({ query: "input_selections", ids: [3, 4, 5, 9] }), { "3": [2, 7] });
+});
+
 test("a hit is the view around the element the browser finds", () => {
   const { player } = fakePlayer();
   const root = view(1);

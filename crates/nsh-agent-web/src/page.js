@@ -405,6 +405,17 @@ switch (query.query) {
         if (field && field.type === "password") return "\u2022".repeat(field.value.length);
         return field ? field.value : null;
       }
+      case "input_selections": {
+        const selections = {};
+        for (const id of query.ids ?? []) {
+          const field = this.views.get(id)?._field;
+          const selection = field && inputSelection(field);
+          // DOM selection offsets are already UTF-16 units. Their order is
+          // start then end; the direction stays out of the protocol.
+          if (selection) selections[id] = [selection.start, selection.end];
+        }
+        return selections;
+      }
       case "hit_at": {
         // The browser's own hit testing: what `pointer-events: none` and
         // `inert` leave out it passes over, a canvas, image, frame or field
@@ -500,7 +511,7 @@ throw new Error(`unknown page question ${query.query}`);
   }
 
 const handlers = globalThis.nshPageSteps ??= Object.create(null);
-for (const name of ["hit_at", "focus", "focused", "app_focused", "input_text", "editable"]) {
+for (const name of ["hit_at", "focus", "focused", "app_focused", "input_text", "input_selections", "editable"]) {
 handlers[name] = (args, player) => question.call(player, { ...args, query: name });
 }
 handlers.synth = (event, player) => synthesize.call(player, event) ?? null;
