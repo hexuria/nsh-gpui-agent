@@ -395,7 +395,10 @@ because its old connection closes first. Tab input is synthetic DOM input;
 paste, screenshots, viewport changes and browser controls unavailable in buwiz remain unavailable.
 Rust-root Web apps are not supported in agent mode. The token and address stay in the CLI
 environment and are not passed to Chromium. Page hooks mask secure input reads; the plug's
-semantic reader masks secure values from raw screen snapshots.
+semantic reader masks secure values from raw screen snapshots. Web snapshots report input selections as ordered
+UTF-16 `selection: start-end` states for text inputs and textareas. Browser-native edit/context menus are not
+exposed to page JavaScript, so `system-text-menu` stays absent; the browser also gives no clipboard writer or
+generation the page can trust, so clipboard-owned Paste remains refused rather than guessing.
 
 Page tests: `node --test crates/nsh-agent-web/src/page.test.mjs`.
 

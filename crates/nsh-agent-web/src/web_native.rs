@@ -124,6 +124,19 @@ impl WebScene {
         self.page("input_text", json!({"id":id})).ok().flatten()
     }
 
+    pub(crate) fn input_selections(
+        &self,
+        ids: &[NodeId],
+    ) -> std::collections::HashMap<NodeId, (u32, u32)> {
+        let answered: std::collections::HashMap<u32, (u32, u32)> = self
+            .page("input_selections", json!({ "ids": ids }))
+            .unwrap_or_default();
+        answered
+            .into_iter()
+            .filter_map(|(id, selection)| Some((NodeId::try_from(id).ok()?, selection)))
+            .collect()
+    }
+
     pub(crate) fn viewport(&self) -> Size<Points> {
         let [width, height] = self
             .query::<[f32; 2]>(SceneQuery::Viewport)
@@ -718,6 +731,10 @@ impl nsh_agent_actions::StrictNative for WebNative {
 
     fn app_focused(&self) -> bool {
         self.agent && self.scene.app_focused()
+    }
+
+    fn input_selections(&self, ids: &[NodeId]) -> std::collections::HashMap<NodeId, (u32, u32)> {
+        self.scene.input_selections(ids)
     }
 }
 
