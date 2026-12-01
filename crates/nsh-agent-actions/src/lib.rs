@@ -2101,16 +2101,24 @@ impl Agent {
     }
 
     fn record_copied_clip(&self, copying: bool, before: Option<u64>, selected: CopiedSelection) {
+        if !copying {
+            return;
+        }
+        let (Some(before), Some(after)) = (before, self.native.clipboard_generation()) else {
+            return;
+        };
+        if after == before {
+            return;
+        }
         let clip_is_selection = match selected {
             CopiedSelection::Unknown => true,
             CopiedSelection::EmptyOrInvalid => false,
             CopiedSelection::Text(text) => self.native.clipboard_text_is(&text) != Some(false),
         };
-        if copying
-            && clip_is_selection
-            && let (Some(before), Some(after)) = (before, self.native.clipboard_generation())
-            && after != before
-        {
+        // Bracket the text proof with the generation it claims: another write
+        // between the comparison and the ownership record must not be taken
+        // for this run's clip.
+        if clip_is_selection && self.native.clipboard_generation() == Some(after) {
             *self
                 .agent_clip
                 .lock()
