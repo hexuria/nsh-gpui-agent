@@ -44,6 +44,7 @@ pub mod provenance;
 pub use provenance::{Input, on_input};
 mod strict;
 mod synth;
+mod text_menu;
 
 #[cfg(feature = "gpui-agent")]
 #[cfg_attr(not(feature = "gpui-agent-server"), allow(dead_code, unused_imports))]
@@ -65,6 +66,9 @@ pub fn install() {
 fn opened(opened: &OpenedSurface<'_>) -> Option<SurfaceAttachment> {
     let handle = opened.surface.downcast_ref::<SurfaceHandle>()?;
     let key = handle.key();
+    if let Some(mtm) = objc2::MainThreadMarker::new() {
+        crate::text_menu::ensure_observers(mtm);
+    }
 
     // The legacy private server is independent of the strict adapter worker.
     // It reads GPUI_AGENT itself and does nothing unless its server terms are

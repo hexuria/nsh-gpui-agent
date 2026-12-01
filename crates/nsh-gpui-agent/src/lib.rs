@@ -1838,6 +1838,12 @@ mod tests {
 
         fn press_text_menu_item(&self, word: &str) -> Result<(), String> {
             self.menu_presses.lock().unwrap().push(word.to_owned());
+            if self.copies
+                && matches!(word, "copy" | "cut")
+                && let Some(generation) = &self.generation
+            {
+                generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
             Ok(())
         }
 
@@ -2270,6 +2276,32 @@ mod tests {
         host.dispatch(&Op::click("system-text-menu-select-all"))
             .unwrap();
         assert_eq!(*pressed.lock().unwrap(), ["copy", "select-all"]);
+    }
+
+    #[test]
+    fn copy_through_the_menu_claims_clipboard_ownership_via_generation() {
+        let (mut host, _, generation) = generation_host_with(true, |node, native| {
+            node.value = Some("hello".into());
+            native.selection = Some((0, 5));
+            native.clip_text_is = Some(true);
+            native.text_menu = nsh_agent_actions::TextMenu::from_strings(
+                &["selection", "3", "cut", "copy", "paste"].map(String::from),
+            );
+        });
+        assert!(
+            host.dispatch(&Op::click("system-text-menu-paste"))
+                .unwrap_err()
+                .contains("clipboard was not set by this run")
+        );
+        host.dispatch(&Op::click("system-text-menu-copy")).unwrap();
+        host.dispatch(&Op::click("system-text-menu-paste")).unwrap();
+        // Another write invalidates ownership for subsequent pastes.
+        generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        assert!(
+            host.dispatch(&Op::click("system-text-menu-paste"))
+                .unwrap_err()
+                .contains("clipboard was not set by this run")
+        );
     }
 
     #[test]

@@ -10,7 +10,7 @@ use std::{
 };
 
 use dispatch2::DispatchQueue;
-use nsh_agent_actions::StrictNative;
+use nsh_agent_actions::{StrictNative, TextMenu};
 use nsh_core::{
     NodeId, ROOT_ID,
     desktop::WindowState,
@@ -40,6 +40,15 @@ pub struct MacStrictNative {
 
 impl MacStrictNative {
     pub fn new(key: u64, alive: Arc<AtomicBool>) -> Self {
+        if let Some(mtm) = MainThreadMarker::new() {
+            crate::text_menu::ensure_observers(mtm);
+        } else {
+            DispatchQueue::main().exec_async(|| {
+                if let Some(mtm) = MainThreadMarker::new() {
+                    crate::text_menu::ensure_observers(mtm);
+                }
+            });
+        }
         Self {
             inner: MacNative::new(key),
             key,
@@ -263,6 +272,44 @@ impl StrictNative for MacStrictNative {
         self.on_main(move |surface, _| surface.key_command(id))
             .ok_or_else(|| "the window is gone".to_owned())
     }
+
+    fn text_menu(&self) -> Option<TextMenu> {
+        if !self.available() {
+            return None;
+        }
+        self.on_main(|surface, window| {
+            crate::text_menu::current_text_menu(surface, MainThreadMarker::from(window))
+        })
+        .flatten()
+    }
+
+    fn press_text_menu_item(&self, word: &str) -> Result<(), String> {
+        if !self.available() {
+            return Err("the window is gone".to_owned());
+        }
+        let word = word.to_owned();
+        self.on_main(move |surface, window| {
+            crate::text_menu::press_text_menu_item(surface, MainThreadMarker::from(window), &word)
+        })
+        .unwrap_or_else(|| Err("the window is gone".to_owned()))
+    }
+
+    fn clipboard_generation(&self) -> Option<u64> {
+        crate::text_menu::clipboard_generation()
+    }
+
+    fn clipboard_text_is(&self, text: &str) -> Option<bool> {
+        crate::text_menu::clipboard_text_is(text)
+    }
+
+    fn input_selections(&self, ids: &[NodeId]) -> std::collections::HashMap<NodeId, (u32, u32)> {
+        if ids.is_empty() || !self.available() {
+            return std::collections::HashMap::new();
+        }
+        let ids = ids.to_vec();
+        self.on_main(move |surface, _| crate::text_menu::input_selections(surface, &ids))
+            .unwrap_or_default()
+    }
 }
 
 impl Native for MacStrictNative {
@@ -369,7 +416,14 @@ impl Native for MacStrictNative {
     }
 
     fn close_menu(&self) -> Result<(), String> {
-        self.inner.close_menu()
+        match self.inner.close_menu() {
+            Ok(()) => Ok(()),
+            Err(err) => self
+                .on_main(|surface, window| {
+                    crate::text_menu::close_text_menu(surface, MainThreadMarker::from(window))
+                })
+                .unwrap_or(Err(err)),
+        }
     }
 
     fn system_menu_open(&self) -> bool {
