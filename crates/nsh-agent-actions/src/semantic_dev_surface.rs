@@ -1,37 +1,34 @@
 //! The semantic tree of the views a host mounted, read from its model's
-//! [`Screen`] ([`Model::screen`]).
+//! [`nsh_testing::Screen`] ([`Model::screen`]).
 
 use crate::screen_data::{ScreenData, ViewData};
 use nsh_core::{
     AccessibilityRole, EventKind, NodeId, ROOT_ID as ROOT, ViewKind, desktop::MenuRole,
 };
-use nsh_testing::{
-    Screen,
-    agent::{Model, RemoteScene},
-};
+use nsh_testing::agent::{Model, RemoteScene};
 
 use crate::{SemanticKeybinding, SemanticNode, SemanticScene, SemanticTarget};
 
 impl SemanticScene for Model {
     fn semantic_tree(&self) -> Result<Vec<SemanticNode>, String> {
-        Ok(self.screen(nodes))
+        Ok(self.screen(|screen| nodes(&screen.snapshot())))
     }
 
     fn keybindings(&self) -> Result<Vec<SemanticKeybinding>, String> {
-        Ok(self.screen(keybindings))
+        Ok(self.screen(|screen| snapshot_keybindings(&screen.snapshot())))
     }
 
     fn long_press_disabled(&self, id: NodeId) -> Result<bool, String> {
-        Ok(self.screen(|screen| long_press_disabled(screen, id)))
+        Ok(self.screen(|screen| long_press_disabled(&screen.snapshot(), id)))
     }
 
     fn native_hold_receiver(&self, id: NodeId) -> Result<Option<NodeId>, String> {
-        Ok(self.screen(|screen| native_hold_receiver(screen, id)))
+        Ok(self.screen(|screen| native_hold_receiver(&screen.snapshot(), id)))
     }
 }
 
 /// [`SemanticScene::native_hold_receiver`] on `screen`.
-fn native_hold_receiver(screen: &Screen, id: NodeId) -> Option<NodeId> {
+fn native_hold_receiver(screen: &impl ScreenData, id: NodeId) -> Option<NodeId> {
     let mut at = Some(id);
     while let Some(view_id) = at {
         let view = screen.mounted(view_id)?;
@@ -41,7 +38,16 @@ fn native_hold_receiver(screen: &Screen, id: NodeId) -> Option<NodeId> {
         // LongPress, PressDown, PressUp), so a touch observer that also
         // hears press-down/up takes the press and blocks the hold. A
         // disabled view's recognizer never fires either.
-        if !view.disabled() && nsh_core::input::has_press(view.events()) {
+        if !view.disabled()
+            && [
+                EventKind::Press,
+                EventKind::LongPress,
+                EventKind::PressDown,
+                EventKind::PressUp,
+            ]
+            .into_iter()
+            .any(|event| view.listens(event))
+        {
             return Some(view_id);
         }
         at = view.parent();
@@ -353,7 +359,8 @@ pub(crate) fn nodes(screen: &impl ScreenData) -> Vec<SemanticNode> {
     nodes
 }
 
-pub(crate) fn keybindings(screen: &Screen) -> Vec<SemanticKeybinding> {
+#[cfg(test)]
+pub(crate) fn keybindings(screen: &nsh_testing::Screen) -> Vec<SemanticKeybinding> {
     let mut bindings = Vec::new();
     if let Some(keymap) = screen.keymap() {
         bindings.extend(keymap.bindings().iter().map(|binding| {
@@ -372,6 +379,7 @@ pub(crate) fn keybindings(screen: &Screen) -> Vec<SemanticKeybinding> {
     bindings
 }
 
+#[cfg(test)]
 fn menu_keybindings(
     items: &[nsh_core::desktop::MenuItem],
     path: &mut Vec<String>,
@@ -441,6 +449,8 @@ mod tests {
         geometry::{Point, Points, Size},
         keymap::When,
     };
+
+    use nsh_testing::Screen;
 
     use super::*;
 

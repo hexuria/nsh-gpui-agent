@@ -1,0 +1,172 @@
+[
+  {
+    "name": "01-tree.json",
+    "argv": [
+      "gpui-agent",
+      "snapshot"
+    ],
+    "rc": 0
+  },
+  {
+    "name": "02-press.json",
+    "argv": [
+      "gpui-agent",
+      "press",
+      "n54"
+    ],
+    "rc": 0
+  },
+  {
+    "name": "03-type-fast-burst.json",
+    "argv": [
+      "gpui-agent",
+      "type",
+      "n54",
+      "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    ],
+    "rc": 0
+  },
+  {
+    "name": "04-tree-after-burst.json",
+    "argv": [
+      "gpui-agent",
+      "snapshot"
+    ],
+    "rc": 0
+  },
+  {
+    "name": "06-screenshot.json",
+    "argv": [
+      "gpui-agent",
+      "screenshot",
+      "--inline",
+      "--out",
+      "C:\\nsh080-work\\visible.png"
+    ],
+    "rc": 0
+  },
+  {
+    "name": "07-keybindings.json",
+    "argv": [
+      "gpui-agent",
+      "keybindings"
+    ],
+    "rc": 0
+  },
+  {
+    "name": "08-menu-choose.json",
+    "argv": [
+      "gpui-agent",
+      "keybinding",
+      "--id",
+      "menu.Go/Next Demo#10",
+      "--scope",
+      "global"
+    ],
+    "rc": 0
+  },
+  {
+    "name": "09-tree-after-menu.json",
+    "argv": [
+      "gpui-agent",
+      "snapshot"
+    ],
+    "rc": 0
+  },
+  {
+    "name": "11-minimized-state.json",
+    "argv": [
+      "powershell",
+      "windowctl.ps1",
+      "minimize"
+    ],
+    "rc": 0
+  },
+  {
+    "name": "12-minimized-tree.json",
+    "argv": [
+      "gpui-agent",
+      "snapshot",
+      "--depth",
+      "4"
+    ],
+    "rc": 0
+  },
+  {
+    "name": "13-minimized-press.json",
+    "argv": [
+      "gpui-agent",
+      "press",
+      "n54"
+    ],
+    "rc": 0
+  },
+  {
+    "name": "14-minimized-screenshot.json",
+    "argv": [
+      "gpui-agent",
+      "screenshot",
+      "--inline",
+      "--out",
+      "C:\\nsh080-work\\minimized.png"
+    ],
+    "rc": 0
+  },
+  {
+    "name": "15-restored-state.json",
+    "argv": [
+      "powershell",
+      "windowctl.ps1",
+      "restore"
+    ],
+    "rc": 0
+  },
+  {
+    "name": "16-cover-open.json",
+    "argv": [
+      "powershell",
+      "coverctl.ps1",
+      "open"
+    ],
+    "rc": 0
+  },
+  {
+    "name": "17-covered-tree.json",
+    "argv": [
+      "gpui-agent",
+      "snapshot",
+      "--depth",
+      "4"
+    ],
+    "rc": 0
+  },
+  {
+    "name": "18-covered-press.json",
+    "argv": [
+      "gpui-agent",
+      "press",
+      "n54"
+    ],
+    "rc": 0
+  },
+  {
+    "name": "19-covered-screenshot.json",
+    "argv": [
+      "gpui-agent",
+      "screenshot",
+      "--inline",
+      "--out",
+      "C:\\nsh080-work\\covered.png"
+    ],
+    "rc": 0
+  },
+  {
+    "name": "20-cover-close.json",
+    "argv": [
+      "powershell",
+      "coverctl.ps1",
+      "close"
+    ],
+    "rc": 0
+  }
+]

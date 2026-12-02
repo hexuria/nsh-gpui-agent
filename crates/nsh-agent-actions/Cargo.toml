@@ -13,8 +13,8 @@ workspace = true
 
 [features]
 default = []
-# TODO(development-surface): the exact snapshot tree needs Screen::mounted/children,
-# test ids, event masks, keymaps, menus, text spans and canvas data clean upstream does not expose.
+# The exact snapshot tree uses the development-surface kit's mounted-view data:
+# test ids, event masks, keymaps, menus, text spans and canvas data upstream does not expose.
 dev-surface = []
 
 [dependencies]
