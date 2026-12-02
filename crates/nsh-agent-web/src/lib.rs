@@ -54,7 +54,7 @@ fn attach(session: &nsh_cli::WebSession<'_>) -> anyhow::Result<Option<Box<dyn st
 #[cfg(not(feature = "dev-surface"))]
 pub fn main() -> std::process::ExitCode {
     eprintln!(
-        "nsh-agent-web: upstream nsh 0.8.0 has no nsh-cli library/WebSession hook and no TestStep::Page; web automation is gated off pending a direct-CDP host rewrite"
+        "nsh-agent-web: upstream nsh 0.8.0 has no nsh-cli library/WebSession hook and no TestStep::Page; web automation is gated off pending hexuria/nsh-gpui-agent#47, the direct-CDP host rewrite"
     );
     std::process::ExitCode::FAILURE
 }

@@ -30,6 +30,7 @@ mod semantic;
 #[cfg(not(feature = "dev-surface"))]
 #[path = "semantic_default.rs"]
 mod semantic;
+#[cfg(not(feature = "dev-surface"))]
 mod semantic_upstream;
 #[cfg(test)]
 mod tests;
