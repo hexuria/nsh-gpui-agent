@@ -1,0 +1,10 @@
+{
+  "v": 2,
+  "id": "3",
+  "ok": true,
+  "delivery_status": "delivered_verified",
+  "after": {
+    "exists": false,
+    "changed": true
+  }
+}

@@ -584,6 +584,8 @@ impl NshAgentHost {
                     "system.background",
                     "system.foreground",
                 ]);
+            } else if cfg!(target_os = "ios") {
+                names.extend(["system.keyboard_show", "system.keyboard_hide"]);
             }
         }
         if self.agent.supports_secondary_press() {

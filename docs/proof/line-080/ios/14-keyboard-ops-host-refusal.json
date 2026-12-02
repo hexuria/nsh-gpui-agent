@@ -1,0 +1,21 @@
+{
+ "note": "raw NDJSON protocol requests, HMAC-authenticated; no CLI feature gate involved",
+ "responses": [
+  {
+   "v": 2,
+   "id": "r1",
+   "ok": false,
+   "error": "unsupported_op: this host does not list `system.keyboard_hide` in hello.features",
+   "error_code": "unsupported_op",
+   "hint": "check hello.features; this host does not offer the operation"
+  },
+  {
+   "v": 2,
+   "id": "r1",
+   "ok": false,
+   "error": "unsupported_op: this host does not list `system.keyboard_show` in hello.features",
+   "error_code": "unsupported_op",
+   "hint": "check hello.features; this host does not offer the operation"
+  }
+ ]
+}
