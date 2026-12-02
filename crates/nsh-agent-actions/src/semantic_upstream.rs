@@ -5,31 +5,16 @@
 //! accessible node back to its engine id through the same selector vocabulary
 //! a test uses. That is necessarily partial: test ids, event masks, exact
 //! view kinds, keymaps/menus, scroll metadata, text spans and canvas nodes are
-//! not in the public answers. Those exact-tree inputs stay behind the
-//! `dev-surface` feature until the kit development-surface patch exists.
+//! not in the public answers. With `dev-surface`, the in-process model reads
+//! them through the kit development surface instead.
 
 use std::collections::HashMap;
 
 use nsh_core::{Checked, NodeId};
 use nsh_dev::protocol::{AccessibilityNode, PickTarget};
-use nsh_testing::{
-    Pick,
-    agent::{Model, RemoteScene, Scene},
-};
+use nsh_testing::{Pick, agent::Scene};
 
-use crate::{SemanticNode, SemanticScene, SemanticTarget};
-
-impl SemanticScene for Model {
-    fn semantic_tree(&self) -> Result<Vec<SemanticNode>, String> {
-        upstream_semantic_tree(self)
-    }
-}
-
-impl SemanticScene for RemoteScene {
-    fn semantic_tree(&self) -> Result<Vec<SemanticNode>, String> {
-        upstream_semantic_tree(self)
-    }
-}
+use crate::{SemanticNode, SemanticTarget};
 
 struct Entry<'a> {
     node: &'a AccessibilityNode,
@@ -38,7 +23,7 @@ struct Entry<'a> {
     ordinal: usize,
 }
 
-fn upstream_semantic_tree(scene: &impl Scene) -> Result<Vec<SemanticNode>, String> {
+pub(super) fn upstream_semantic_tree(scene: &impl Scene) -> Result<Vec<SemanticNode>, String> {
     let Some(root) = scene.accessibility(None)? else {
         return Ok(Vec::new());
     };
@@ -314,6 +299,7 @@ mod tests {
     #[test]
     fn recorded_accessibility_layout_pairs_make_the_public_tree() {
         use nsh_dev::protocol::{SceneQuery, TestStep};
+        use nsh_testing::agent::RemoteScene;
 
         struct Case {
             accessibility: serde_json::Value,

@@ -18,15 +18,15 @@ use nsh_core::{
 };
 use nsh_platform_macos::{
     agent::MacNative,
-    file_drop, input,
+    input,
     surface::Surface,
     synth, text_input,
     view::{NshView, superview},
     window,
 };
 use nsh_testing::agent::{Key, Native, SystemName};
-use objc2::{MainThreadMarker, Message};
-use objc2_app_kit::{NSApplication, NSEventModifierFlags, NSEventType, NSView, NSWindow};
+use objc2::{MainThreadMarker, Message, rc::Retained};
+use objc2_app_kit::{NSApplication, NSMenu, NSView, NSWindow};
 
 /// The strict driver: upstream's ordinary macOS driver for input it did
 /// not change, and buwiz's strict methods copied here against the doors.
@@ -87,8 +87,16 @@ impl MacStrictNative {
             };
             let window = match which {
                 Which::Main => surface.root().ns().window(),
-                Which::Target(id) => window::window_of(&surface, id),
-                Which::Key => window::key_window(&surface),
+                Which::Target(id) => surface_windows(&surface).into_iter().find(|window| {
+                    window::root_in(&surface, window).is_some_and(|root| root.id() == id)
+                }),
+                Which::Key => {
+                    let app = NSApplication::sharedApplication(
+                        MainThreadMarker::new().expect("surface calls run on the main thread"),
+                    );
+                    app.keyWindow()
+                        .filter(|window| window::root_in(&surface, window).is_some())
+                }
             };
             let Some(window) = window else {
                 return;
@@ -123,7 +131,7 @@ fn find_view(root: &NshView, id: NodeId) -> Option<NshView> {
     if root.id() == id {
         return Some(root.clone());
     }
-    for child in root.child_views() {
+    for child in crate::text_input_probe::child_views(root) {
         if let Some(view) = find_view(&child, id) {
             return Some(view);
         }
@@ -135,6 +143,44 @@ fn target_view(surface: &Rc<Surface>, id: NodeId) -> Option<NshView> {
     crate::text_input_probe::surface_roots(surface)
         .into_iter()
         .find_map(|root| find_view(&root, id))
+}
+
+/// The windows that show this surface, by public window-to-root lookup.
+fn surface_windows(surface: &Rc<Surface>) -> Vec<Retained<NSWindow>> {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return surface.root().ns().window().into_iter().collect();
+    };
+    NSApplication::sharedApplication(mtm)
+        .windows()
+        .iter()
+        .filter(|window| window::root_in(surface, window).is_some())
+        .collect()
+}
+
+/// Performs the application-menu action `binding` names, as a click on
+/// that item does. AppKit owns the installed menu; the action id NSH
+/// stored as the item's tag disambiguates equal titles.
+fn choose_application_menu(menu: &NSMenu, path: &[String], action_id: u32) -> Result<(), String> {
+    let Some((label, rest)) = path.split_first() else {
+        return Err("menu shortcut has an empty action path".into());
+    };
+    for index in 0..menu.numberOfItems() {
+        let Some(item) = menu.itemAtIndex(index) else {
+            continue;
+        };
+        if *item.title() != *objc2_foundation::NSString::from_str(label) {
+            continue;
+        }
+        if rest.is_empty() {
+            if item.tag() == action_id as isize && item.isEnabled() {
+                menu.performActionForItemAtIndex(index);
+                return Ok(());
+            }
+        } else if let Some(submenu) = item.submenu() {
+            return choose_application_menu(&submenu, rest, action_id);
+        }
+    }
+    Err(format!("the application menu has no action {label:?}"))
 }
 
 impl StrictNative for MacStrictNative {
@@ -234,6 +280,27 @@ impl StrictNative for MacStrictNative {
         .unwrap_or(false)
     }
 
+    fn fire_menu_keybinding(
+        &self,
+        binding: &nsh_agent_actions::SemanticKeybinding,
+    ) -> Result<(), String> {
+        let action_id = binding
+            .menu_action_id
+            .ok_or("menu shortcut has no action id")?;
+        let path = binding
+            .menu_path
+            .clone()
+            .ok_or("menu shortcut has no action path")?;
+        self.on_main(move |_, window| {
+            let app = NSApplication::sharedApplication(MainThreadMarker::from(window));
+            let menu = app
+                .mainMenu()
+                .ok_or("the application menu is unavailable")?;
+            choose_application_menu(&menu, &path, action_id)
+        })
+        .ok_or_else(|| "the window is gone".to_owned())?
+    }
+
     fn fire_keybinding(
         &self,
         binding: &nsh_agent_actions::SemanticKeybinding,
@@ -241,8 +308,8 @@ impl StrictNative for MacStrictNative {
         let Some(id) = binding.keymap_id() else {
             return Err(nsh_agent_actions::NATIVE_KEYBINDING_UNSUPPORTED.into());
         };
-        self.on_main(move |surface, _| surface.key_command(id))
-            .ok_or_else(|| "the window is gone".to_owned())
+        let _ = id;
+        self.inner.press_keys(&binding.chord)
     }
 
     fn text_menu(&self) -> Option<TextMenu> {
@@ -372,31 +439,7 @@ impl Native for MacStrictNative {
     }
 
     fn hover(&self, at: Point<Points>) -> Result<(), String> {
-        let (x, y) = (f64::from(at.x.0), f64::from(at.y.0));
-        // Straight to the surface's input: AppKit hands a posted mouse
-        // move to the first responder only, not to the view under it.
-        self.on_target(move |surface, window| {
-            let event = crate::synth::mouse_event(
-                window,
-                NSEventType::MouseMoved,
-                x,
-                y,
-                0,
-                NSEventModifierFlags::empty(),
-            );
-            if let Some(event) = event {
-                let target = self.target();
-                let root = (target != ROOT_ID)
-                    .then(|| window::root_view(surface, target))
-                    .flatten();
-                // The window stays the input's, as after a real move: what
-                // the hover changes is picked again where the pointer is,
-                // not in the main window.
-                input::enter(surface, root);
-                input::event(surface, &event);
-            }
-        })
-        .ok_or_else(|| "the window is gone".to_owned())
+        self.inner.hover(at)
     }
 
     fn right_click(&self, at: Point<Points>) -> Result<(), String> {
@@ -442,33 +485,17 @@ impl Native for MacStrictNative {
         self.inner.press_keys(keys)
     }
 
-    fn drag_and_hold(&self, from: Point<Points>, to: Point<Points>) -> Result<(), String> {
-        self.inner.drag_and_hold(from, to)
+    fn drag_and_hold(
+        &self,
+        from: Point<Points>,
+        to: Point<Points>,
+        options: nsh_testing::DragOptions,
+    ) -> Result<(), String> {
+        self.inner.drag_and_hold(from, to, options)
     }
 
     fn drop_files(&self, at: Point<Points>, uris: Vec<String>) -> Result<(), String> {
-        let (x, y) = (at.x.0, at.y.0);
-        let target = self.target();
-        let dropped = self.on_target(move |surface, _| {
-            let root = (target != ROOT_ID)
-                .then(|| window::root_view(surface, target))
-                .flatten();
-            // The agent's drop does not move the pointer (`input.last`):
-            // the window it was in stays the input's, so what the drop
-            // changes is picked again where the pointer is (a hover in
-            // this window included), not in the main window.
-            let event_root = input::event_root(surface);
-            let pointer = (event_root != surface.root()).then_some(event_root);
-            input::enter(surface, root);
-            let dropped = file_drop::drop_uris(surface, x, y, uris);
-            input::enter(surface, pointer);
-            dropped
-        });
-        match dropped {
-            Some(true) => Ok(()),
-            Some(false) => Err("no view there listens to `onFileDrop`".into()),
-            None => Err("the window is gone".into()),
-        }
+        self.inner.drop_files(at, uris)
     }
 
     fn drop_at(&self, at: Point<Points>) -> Result<(), String> {

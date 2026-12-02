@@ -14,8 +14,8 @@ use nsh_platform_macos::{
 };
 use objc2::{MainThreadMarker, rc::Retained};
 use objc2_app_kit::{
-    NSPasteboard, NSPasteboardTypeString, NSScrollView, NSText, NSTextField, NSTextView, NSView,
-    NSWindow,
+    NSApplication, NSPasteboard, NSPasteboardTypeString, NSScrollView, NSText, NSTextField,
+    NSTextView, NSView, NSWindow,
 };
 use objc2_foundation::{NSNotFound, NSPoint, NSString};
 
@@ -54,8 +54,46 @@ pub(crate) fn clamp_selection(
 /// Returns the main root view plus every secondary window root of `surface`.
 pub(crate) fn surface_roots(surface: &Rc<Surface>) -> Vec<NshView> {
     let mut roots = vec![surface.root()];
-    roots.extend(window::roots(surface));
+    if let Some(mtm) = MainThreadMarker::new() {
+        for window in NSApplication::sharedApplication(mtm).windows().iter() {
+            if let Some(root) = window::root_in(surface, &window)
+                && root.id() != nsh_core::ROOT_ID
+            {
+                roots.push(root);
+            }
+        }
+    }
     roots
+}
+
+/// The logical child views nearest below `view`, walked through AppKit
+/// containers. The kit keeps `NshView::child_views` crate-private; this
+/// preserves the development tool's read without mutating the view tree.
+pub(crate) fn child_views(view: &NshView) -> Vec<NshView> {
+    fn nearest(ns: &NSView, out: &mut Vec<NshView>) {
+        for child in ns.subviews().iter() {
+            if let Some(view) = NshView::from_ns(&child) {
+                out.push(view);
+            } else {
+                nearest(&child, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    nearest(view.ns(), &mut out);
+    out
+}
+
+/// The nearest logical parent view above `view`, through host containers.
+pub(crate) fn parent_view(view: &NshView) -> Option<NshView> {
+    let mut current = superview(view.ns());
+    while let Some(native) = current {
+        if let Some(parent) = NshView::from_ns(&native) {
+            return Some(parent);
+        }
+        current = superview(&native);
+    }
+    None
 }
 
 /// Hit-tests `window` at `window_point` in window coordinates.
@@ -85,7 +123,7 @@ fn find_pad_owner_view(root: &NshView, candidate: &NSView) -> Option<NshView> {
     {
         return Some(root.clone());
     }
-    for child in root.child_views() {
+    for child in child_views(root) {
         if let Some(found) = find_pad_owner_view(&child, candidate) {
             return Some(found);
         }
@@ -123,7 +161,7 @@ fn collect_selections(
     {
         out.insert(id, range);
     }
-    for child in view.child_views() {
+    for child in child_views(view) {
         collect_selections(&child, wanted, out);
     }
 }
@@ -137,7 +175,7 @@ fn find_input_pad(view: &NshView, input: &InputState) -> Option<Retained<NSView>
         return Some(pad);
     }
     // Lifted inputs host their pad on an ancestor container above the transform.
-    let mut ancestor = view.parent_view();
+    let mut ancestor = parent_view(view);
     while let Some(host) = ancestor {
         if let Some(pad) = host
             .native_views()
@@ -146,7 +184,7 @@ fn find_input_pad(view: &NshView, input: &InputState) -> Option<Retained<NSView>
         {
             return Some(pad);
         }
-        ancestor = host.parent_view();
+        ancestor = parent_view(&host);
     }
     None
 }

@@ -15,22 +15,22 @@ workspace = true
 default = []
 # TODO(development-surface): upstream v0.8.0 exposes no nsh-cli library,
 # set_web_session_hook/WebSession, or TestStep::Page route into the page player.
-dev-surface = ["dep:nsh-cli"]
+dev-surface = ["dep:anyhow", "dep:nsh-agent-actions", "dep:nsh-cli", "dep:base64", "dep:libc", "dep:getrandom", "dep:log", "dep:nsh-core", "dep:nsh-dev", "dep:nsh-gpui-agent", "dep:nsh-testing", "dep:serde", "dep:serde_json", "dep:tungstenite"]
 
 [dependencies]
-anyhow.workspace = true
-base64.workspace = true
-getrandom.workspace = true
-log.workspace = true
-nsh-agent-actions.workspace = true
+anyhow = { workspace = true, optional = true }
+base64 = { workspace = true, optional = true }
+getrandom = { workspace = true, optional = true }
+log = { workspace = true, optional = true }
+nsh-agent-actions = { workspace = true, optional = true }
 nsh-cli = { workspace = true, optional = true }
-nsh-core.workspace = true
-nsh-dev = { workspace = true, features = ["server"] }
-nsh-gpui-agent = { workspace = true, features = ["dev-agent"] }
-nsh-testing = { workspace = true, features = ["agent"] }
-serde.workspace = true
-serde_json.workspace = true
-tungstenite.workspace = true
+nsh-core = { workspace = true, optional = true }
+nsh-dev = { workspace = true, features = ["server"], optional = true }
+nsh-gpui-agent = { workspace = true, features = ["dev-agent"], optional = true }
+nsh-testing = { workspace = true, features = ["agent"], optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+tungstenite = { workspace = true, optional = true }
 
 [target.'cfg(unix)'.dependencies]
-libc.workspace = true
+libc = { workspace = true, optional = true }

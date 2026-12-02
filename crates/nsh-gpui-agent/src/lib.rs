@@ -562,7 +562,7 @@ impl NshAgentHost {
                     "paste",
                     "viewport",
                 ],
-                _ => vec!["press", "scroll", "hover", "drag", "viewport"],
+                _ => vec!["press", "scroll", "hover", "drag", "paste", "viewport"],
             }
         };
         if !self.tab_mode
@@ -2836,6 +2836,12 @@ mod tests {
             1,
             Default::default()
         ))));
+    }
+
+    #[test]
+    fn desktop_hello_lists_paste() {
+        let hello = snapshot_host_on(PlatformKind::Desktop).hello();
+        assert!(hello.features.iter().any(|name| name == "paste"));
     }
 
     #[test]

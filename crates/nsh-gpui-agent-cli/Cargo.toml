@@ -19,8 +19,8 @@ path = "src/bin/nsh-gpui-agent.rs"
 default = []
 # TODO(development-surface): upstream v0.8.0 exposes no nsh-cli library or
 # DevelopmentHostLaunch hook; enabling this needs the kit development-surface patch.
-dev-surface = ["dep:nsh-cli"]
+dev-surface = ["dep:anyhow", "dep:nsh-cli"]
 
 [dependencies]
-anyhow.workspace = true
+anyhow = { workspace = true, optional = true }
 nsh-cli = { workspace = true, optional = true }

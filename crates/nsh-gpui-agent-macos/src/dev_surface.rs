@@ -15,6 +15,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+use crate::strict::MacStrictNative;
 #[cfg(all(
     feature = "dev-agent",
     not(feature = "gpui-agent-server"),
@@ -35,26 +36,6 @@ use nsh_testing::agent::{Model, OpenedSurface, SurfaceAttachment};
 
 static MODELS: LazyLock<Mutex<HashMap<u64, Weak<Model>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
-
-#[doc(hidden)]
-pub use crate::strict::MacStrictNative;
-
-pub mod provenance;
-
-pub use provenance::{Input, on_input};
-mod strict;
-mod synth;
-mod text_input_probe;
-mod text_menu;
-
-#[cfg(feature = "gpui-agent")]
-#[cfg_attr(not(feature = "gpui-agent-server"), allow(dead_code, unused_imports))]
-mod gpui_agent;
-
-#[cfg(feature = "gpui-agent")]
-pub use crate::gpui_agent::{SCREEN_CHANGED, UiAct};
-#[cfg(feature = "gpui-agent")]
-pub use ::gpui_agent::tree as ui_tree;
 
 /// Installs the development surface hook before any macOS surfaces open.
 ///

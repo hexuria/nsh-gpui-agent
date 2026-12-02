@@ -47,13 +47,14 @@ fn attach(session: &nsh_cli::WebSession<'_>) -> anyhow::Result<Option<Box<dyn st
     )?)))
 }
 
-/// Clean upstream v0.8.0 cannot attach to its command line or reach the page
-/// player without `TestStep::Page`; the direct-CDP route is not implemented
-/// in this pass.
+/// Web automation is gated off in this pass. Upstream's own web tests drive
+/// the browser through CDP, but this crate still needs a direct-CDP host
+/// rewrite; clean upstream v0.8.0 exposes no nsh-cli library/WebSession hook
+/// or `TestStep::Page` route into the page player.
 #[cfg(not(feature = "dev-surface"))]
 pub fn main() -> std::process::ExitCode {
     eprintln!(
-        "nsh-agent-web: upstream nsh 0.8.0 has no nsh-cli library/WebSession hook and no TestStep::Page; web automation waits for the development-surface kit patch or a direct-CDP rewrite"
+        "nsh-agent-web: upstream nsh 0.8.0 has no nsh-cli library/WebSession hook and no TestStep::Page; web automation is gated off pending a direct-CDP host rewrite"
     );
     std::process::ExitCode::FAILURE
 }

@@ -28,8 +28,9 @@ mod screen_data;
 #[path = "semantic_dev_surface.rs"]
 mod semantic;
 #[cfg(not(feature = "dev-surface"))]
-#[path = "semantic_upstream.rs"]
+#[path = "semantic_default.rs"]
 mod semantic;
+mod semantic_upstream;
 #[cfg(test)]
 mod tests;
 
