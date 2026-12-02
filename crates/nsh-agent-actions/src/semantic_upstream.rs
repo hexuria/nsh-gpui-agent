@@ -18,6 +18,8 @@ use nsh_testing::{
 };
 
 use crate::{SemanticNode, SemanticTarget};
+#[cfg(test)]
+use nsh_testing::agent::RemoteScene;
 #[cfg(not(feature = "dev-surface"))]
 use crate::SemanticScene;
 

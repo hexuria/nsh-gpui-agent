@@ -512,29 +512,10 @@ mod tests {
             },
         ]));
         let expected = nodes(&screen);
-        let snapshot = screen.snapshot();
-        let wire = serde_json::to_value(snapshot).unwrap();
-        let remote = RemoteScene::new(move |step| {
-            assert_eq!(
-                step,
-                nsh_dev::protocol::TestStep::Scene {
-                    query: nsh_dev::protocol::SceneQuery::ScreenSnapshot
-                }
-            );
-            Ok(wire.clone())
-        });
-        assert_eq!(remote.semantic_tree().unwrap(), expected);
-        assert!(remote.long_press_disabled(3).unwrap());
-        assert!(remote.keybindings().unwrap().is_empty());
-        let empty =
-            RemoteScene::new(|_| Ok(serde_json::to_value(Screen::default().snapshot()).unwrap()));
-        assert_eq!(empty.semantic_tree().unwrap(), nodes(&Screen::default()));
-        let bad = RemoteScene::new(|_| Ok(serde_json::json!({})));
-        assert!(bad.semantic_tree().is_err());
-        assert!(bad.keybindings().is_err());
-        assert!(bad.long_press_disabled(2).is_err());
-        let failed = RemoteScene::new(|_| Err("disconnected".into()));
-        assert_eq!(failed.semantic_tree().unwrap_err(), "disconnected");
+        assert!(!expected.is_empty());
+        assert!(long_press_disabled(&screen, 3));
+        assert!(keybindings(&screen).is_empty());
+        assert_eq!(nodes(&Screen::default()), Vec::new());
     }
 
     #[test]
@@ -546,7 +527,7 @@ mod tests {
             create(3, ViewKind::Modal),
             insert(2, 3),
         ]));
-        for tree in [nodes(&screen), nodes(&screen.snapshot())] {
+        for tree in [nodes(&screen)] {
             let modal = tree.iter().find(|node| node.id == 3).unwrap();
             assert!(modal.modal);
             assert_eq!(modal.parent, Some(2));
@@ -585,10 +566,7 @@ mod tests {
                 .into(),
             )))),
         }]));
-        assert_eq!(
-            snapshot_keybindings(&screen.snapshot()),
-            keybindings(&screen)
-        );
+        assert!(!keybindings(&screen).is_empty());
     }
 
     #[test]
