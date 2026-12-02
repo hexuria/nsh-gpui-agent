@@ -22,27 +22,27 @@ gpui-agent = "=0.6.0"
 anyhow = "1"
 ctor = "1"
 jni = "0.21"
-# One NSH per build: every nsh-* crate comes from branch `gpui-agent` of the
+# One NSH per build: every nsh-* crate comes from branch `line/0.8.0` of the
 # fork, pinned to the tested commit (see README.md, "Which NSH to use"). An app that builds NSH from its
 # own checkout redirects these with `[patch."https://github.com/hexuria/nsh"]`.
-nsh-core = { git = "https://github.com/hexuria/nsh", rev = "6b7219ef61d5a1e919851ea1ff78709aceb5e6b8" }
-nsh-dev = { git = "https://github.com/hexuria/nsh", rev = "6b7219ef61d5a1e919851ea1ff78709aceb5e6b8" }
-nsh-testing = { git = "https://github.com/hexuria/nsh", rev = "6b7219ef61d5a1e919851ea1ff78709aceb5e6b8", default-features = false }
-nsh-platform-ios = { git = "https://github.com/hexuria/nsh", rev = "6b7219ef61d5a1e919851ea1ff78709aceb5e6b8", features = ["dev"] }
-nsh-ios-host = { git = "https://github.com/hexuria/nsh", rev = "6b7219ef61d5a1e919851ea1ff78709aceb5e6b8" }
-nsh-base = { git = "https://github.com/hexuria/nsh", rev = "6b7219ef61d5a1e919851ea1ff78709aceb5e6b8" }
+nsh-core = { git = "https://github.com/hexuria/nsh", rev = "9d14edd68d4d1a99d1b662603168894f38475d6d" }
+nsh-dev = { git = "https://github.com/hexuria/nsh", rev = "9d14edd68d4d1a99d1b662603168894f38475d6d" }
+nsh-testing = { git = "https://github.com/hexuria/nsh", rev = "9d14edd68d4d1a99d1b662603168894f38475d6d", default-features = false }
+nsh-platform-ios = { git = "https://github.com/hexuria/nsh", rev = "9d14edd68d4d1a99d1b662603168894f38475d6d", features = ["dev"] }
+nsh-ios-host = { git = "https://github.com/hexuria/nsh", rev = "9d14edd68d4d1a99d1b662603168894f38475d6d" }
+nsh-base = { git = "https://github.com/hexuria/nsh", rev = "9d14edd68d4d1a99d1b662603168894f38475d6d" }
 ctrlc = { version = "3.5", features = ["termination"] }
 libc = "0.2"
-nsh-cli = { git = "https://github.com/hexuria/nsh", rev = "6b7219ef61d5a1e919851ea1ff78709aceb5e6b8" }
+nsh-cli = { git = "https://github.com/hexuria/nsh", rev = "9d14edd68d4d1a99d1b662603168894f38475d6d" }
 objc2 = "0.6.5"
 objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "UIApplication", "UIGeometry", "UIKeyboardLayoutGuide", "UILayoutGuide", "UIPasteboard", "UIResponder", "UITrackingLayoutGuide", "UIView", "UIWindow"] }
-nsh-platform-linux = { git = "https://github.com/hexuria/nsh", rev = "6b7219ef61d5a1e919851ea1ff78709aceb5e6b8", features = ["dev"] }
-nsh-linux-host = { git = "https://github.com/hexuria/nsh", rev = "6b7219ef61d5a1e919851ea1ff78709aceb5e6b8" }
-nsh-platform-windows = { git = "https://github.com/hexuria/nsh", rev = "6b7219ef61d5a1e919851ea1ff78709aceb5e6b8", features = ["dev"] }
-nsh-windows-host = { git = "https://github.com/hexuria/nsh", rev = "6b7219ef61d5a1e919851ea1ff78709aceb5e6b8" }
-nsh-platform-android = { git = "https://github.com/hexuria/nsh", rev = "6b7219ef61d5a1e919851ea1ff78709aceb5e6b8", default-features = false }
-nsh-platform-macos = { git = "https://github.com/hexuria/nsh", rev = "6b7219ef61d5a1e919851ea1ff78709aceb5e6b8", features = ["dev"] }
-nsh-macos-host = { git = "https://github.com/hexuria/nsh", rev = "6b7219ef61d5a1e919851ea1ff78709aceb5e6b8" }
+nsh-platform-linux = { git = "https://github.com/hexuria/nsh", rev = "9d14edd68d4d1a99d1b662603168894f38475d6d", features = ["dev"] }
+nsh-linux-host = { git = "https://github.com/hexuria/nsh", rev = "9d14edd68d4d1a99d1b662603168894f38475d6d" }
+nsh-platform-windows = { git = "https://github.com/hexuria/nsh", rev = "9d14edd68d4d1a99d1b662603168894f38475d6d", features = ["dev"] }
+nsh-windows-host = { git = "https://github.com/hexuria/nsh", rev = "9d14edd68d4d1a99d1b662603168894f38475d6d" }
+nsh-platform-android = { git = "https://github.com/hexuria/nsh", rev = "9d14edd68d4d1a99d1b662603168894f38475d6d", default-features = false }
+nsh-platform-macos = { git = "https://github.com/hexuria/nsh", rev = "9d14edd68d4d1a99d1b662603168894f38475d6d", features = ["dev"] }
+nsh-macos-host = { git = "https://github.com/hexuria/nsh", rev = "9d14edd68d4d1a99d1b662603168894f38475d6d" }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "std",
   "block2",

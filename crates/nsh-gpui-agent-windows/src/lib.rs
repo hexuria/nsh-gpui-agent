@@ -266,7 +266,7 @@ impl StrictNative for WindowsNative {
             if !item.enabled {
                 return Err(format!("`{word}` is disabled in the text menu"));
             }
-            surface.press_edit_menu_role(role)
+            surface.press_edit_menu_role(Some(role))
         })
         .unwrap_or_else(|| Err("the window is gone".to_owned()))
     }
@@ -279,6 +279,7 @@ impl StrictNative for WindowsNative {
     fn clipboard_text_is(&self, text: &str) -> Option<bool> {
         let text = text.to_owned();
         self.on_main(move |surface| surface.clipboard_text_is(&text))
+            .flatten()
     }
 
     fn input_selections(&self, ids: &[NodeId]) -> std::collections::HashMap<NodeId, (u32, u32)> {
@@ -508,8 +509,13 @@ impl Native for WindowsNative {
     fn quit(&self) {
         self.native.quit();
     }
-    fn drag_and_hold(&self, from: Point<Points>, to: Point<Points>) -> Result<(), String> {
-        self.native.drag_and_hold(from, to)
+    fn drag_and_hold(
+        &self,
+        from: Point<Points>,
+        to: Point<Points>,
+        options: nsh_testing::DragOptions,
+    ) -> Result<(), String> {
+        self.native.drag_and_hold(from, to, options)
     }
     fn drop_files(&self, at: Point<Points>, uris: Vec<String>) -> Result<(), String> {
         self.native.drop_files(at, uris)
@@ -766,10 +772,17 @@ mod tests {
         let model = Model::default();
         assert_eq!(require_node(&model, 2), Err("node 2 is missing".into()));
         model.apply(&nsh_core::MountBatch {
-            items: vec![nsh_core::MountItem::Create {
-                id: 2,
-                kind: nsh_core::ViewKind::View,
-            }],
+            items: vec![
+                nsh_core::MountItem::Create {
+                    id: 2,
+                    kind: nsh_core::ViewKind::View,
+                },
+                nsh_core::MountItem::Insert {
+                    parent: nsh_core::ROOT_ID,
+                    child: 2,
+                    before: None,
+                },
+            ],
         });
         assert_eq!(require_node(&model, 2), Ok(()));
         model.reset();

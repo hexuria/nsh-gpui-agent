@@ -1,0 +1,151 @@
+{
+  "v": 2,
+  "id": "1",
+  "ok": true,
+  "tree": {
+    "app": "Native Shell",
+    "platform": "desktop",
+    "ready": true,
+    "nodes": [
+      {
+        "id": "n1",
+        "role": "generic",
+        "name": "",
+        "enabled": true,
+        "focused": false,
+        "bounds": {
+          "x": 0.0,
+          "y": 0.0,
+          "w": 1200.0,
+          "h": 800.0
+        },
+        "children": [
+          {
+            "id": "n3",
+            "role": "generic",
+            "name": "",
+            "enabled": true,
+            "focused": false,
+            "visible": false,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0,
+              "w": 1200.0,
+              "h": 0.0
+            }
+          },
+          {
+            "id": "n2",
+            "role": "generic",
+            "name": "",
+            "enabled": true,
+            "focused": false,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0,
+              "w": 1200.0,
+              "h": 800.0
+            },
+            "children": [
+              {
+                "id": "n4",
+                "role": "generic",
+                "name": "",
+                "enabled": true,
+                "focused": false,
+                "bounds": {
+                  "x": 0.0,
+                  "y": 0.0,
+                  "w": 1200.0,
+                  "h": 800.0
+                },
+                "children": [
+                  {
+                    "id": "n6",
+                    "role": "generic",
+                    "name": "",
+                    "enabled": true,
+                    "focused": false,
+                    "bounds": {
+                      "x": 0.0,
+                      "y": 0.0,
+                      "w": 1200.0,
+                      "h": 800.0
+                    },
+                    "children_count": 1
+                  },
+                  {
+                    "id": "n748",
+                    "role": "generic",
+                    "name": "",
+                    "enabled": true,
+                    "focused": false,
+                    "bounds": {
+                      "x": 0.0,
+                      "y": 768.0,
+                      "w": 1200.0,
+                      "h": 32.0
+                    },
+                    "children_count": 1
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "system-text-menu",
+        "role": "menu",
+        "name": "Text menu",
+        "enabled": false,
+        "focused": false,
+        "bounds": {
+          "x": 0.0,
+          "y": 0.0,
+          "w": 0.0,
+          "h": 0.0
+        },
+        "states": [
+          "system",
+          "insertion",
+          "field: n54"
+        ],
+        "children": [
+          {
+            "id": "system-text-menu-other",
+            "role": "menuitem",
+            "name": "other",
+            "enabled": false,
+            "focused": false,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0,
+              "w": 0.0,
+              "h": 0.0
+            },
+            "states": [
+              "system"
+            ]
+          },
+          {
+            "id": "system-text-menu-select-all",
+            "role": "menuitem",
+            "name": "select-all",
+            "enabled": true,
+            "focused": false,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0,
+              "w": 0.0,
+              "h": 0.0
+            },
+            "states": [
+              "system"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

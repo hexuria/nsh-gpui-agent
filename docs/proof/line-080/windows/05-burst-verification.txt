@@ -1,0 +1,4 @@
+expected characters: 62
+landed characters: 62
+exact order: True
+value: abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789

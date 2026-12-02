@@ -5,8 +5,8 @@
 //! accessible node back to its engine id through the same selector vocabulary
 //! a test uses. That is necessarily partial: test ids, event masks, exact
 //! view kinds, keymaps/menus, scroll metadata, text spans and canvas nodes are
-//! not in the public answers. Those exact-tree inputs stay behind the
-//! `dev-surface` feature until the kit development-surface patch exists.
+//! not in the public answers. Those exact-tree inputs use the `dev-surface`
+//! feature with the development-surface kit.
 
 use std::collections::HashMap;
 

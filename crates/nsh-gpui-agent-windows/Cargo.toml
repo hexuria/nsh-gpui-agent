@@ -16,7 +16,7 @@ name = "nsh-windows-host"
 path = "src/main.rs"
 
 [target.'cfg(windows)'.dependencies]
-nsh-agent-actions.workspace = true
+nsh-agent-actions = { workspace = true, features = ["dev-surface"] }
 nsh-gpui-agent = { path = "../nsh-gpui-agent", features = ["dev-agent"] }
 nsh-core.workspace = true
 nsh-testing = { workspace = true, features = ["agent"] }
