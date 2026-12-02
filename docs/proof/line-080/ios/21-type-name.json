@@ -1,0 +1,13 @@
+{
+  "v": 2,
+  "id": "2",
+  "ok": true,
+  "delivery_status": "delivered_verified",
+  "after": {
+    "exists": true,
+    "value": "Grace Hopper",
+    "focused": false,
+    "enabled": true,
+    "changed": true
+  }
+}

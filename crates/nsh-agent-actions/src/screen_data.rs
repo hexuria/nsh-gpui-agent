@@ -3,10 +3,57 @@ use nsh_core::{
     element::PropEnum,
     geometry::{Bounds, Point, Points, Size},
 };
-use nsh_testing::{
-    MountedView, Screen,
-    snapshot::{ScreenSnapshot, ViewSnapshot},
-};
+use nsh_testing::{MountedView, Screen};
+
+// The remote snapshot wire is not part of upstream NSH 0.8.0's development
+// surface. These layouts keep the shared tree reader compilable while the
+// exact remote surface is absent; the live `Screen` implementation is the
+// one the iOS development host uses.
+pub(super) struct ScreenSnapshot {
+    pub views: Vec<ViewSnapshot>,
+}
+pub(super) struct ViewSnapshot {
+    pub id: NodeId,
+    pub children: Vec<NodeId>,
+    pub stack_screens: Vec<NodeId>,
+    pub hidden: bool,
+    pub accessibility_hidden: bool,
+    pub disabled: bool,
+    pub secure: bool,
+    pub selected: bool,
+    pub clips: bool,
+    pub scrolls: bool,
+    pub canvas_node: bool,
+    pub test_id: Option<String>,
+    pub label: Option<String>,
+    pub text: Option<String>,
+    pub input_text: Option<String>,
+    pub accessibility_hint: Option<String>,
+    pub parent: Option<NodeId>,
+    pub accessible: Option<bool>,
+    pub events: Vec<String>,
+    pub kind: Option<String>,
+    pub role: String,
+    pub frame: [f32; 4],
+    pub accessibility_state: AccessibilityStateSnapshot,
+    pub accessibility_value: Option<AccessibilityValueSnapshot>,
+    pub span: Option<SpanSnapshot>,
+}
+pub(super) struct AccessibilityStateSnapshot {
+    pub checked: Option<String>,
+    pub busy: bool,
+    pub expanded: Option<bool>,
+}
+pub(super) struct AccessibilityValueSnapshot {
+    pub text: Option<String>,
+    pub now: Option<f32>,
+}
+pub(super) struct SpanSnapshot {
+    pub view: NodeId,
+    pub text: String,
+    pub start: u32,
+    pub end: u32,
+}
 
 pub(super) trait ScreenData {
     fn mounted(&self, id: NodeId) -> Option<ViewData<'_>>;

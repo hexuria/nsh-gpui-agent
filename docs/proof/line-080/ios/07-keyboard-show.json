@@ -1,0 +1,8 @@
+{
+  "delivery_status": "not_delivered",
+  "error": "unsupported_op: this host does not list `system.keyboard_show` in hello.features",
+  "error_code": "unsupported_op",
+  "hint": "check hello.features; this host does not offer the operation",
+  "ok": false
+}
+error: unsupported_op: this host does not list `system.keyboard_show` in hello.features
