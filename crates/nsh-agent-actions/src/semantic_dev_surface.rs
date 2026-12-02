@@ -50,103 +50,24 @@ fn native_hold_receiver(screen: &Screen, id: NodeId) -> Option<NodeId> {
 }
 
 impl SemanticScene for RemoteScene {
+    // The wire protocol carries no engine ids and no exact-tree reads, so
+    // the remote answer is the upstream-best tree of `semantic_upstream`.
+    // In-process surfaces (what the platform plugs attach) read the exact
+    // tree through `Model` above.
     fn semantic_tree(&self) -> Result<Vec<SemanticNode>, String> {
-        Ok(nodes(&self.screen_snapshot()?))
+        crate::semantic_upstream::upstream_semantic_tree(self)
     }
 
     fn keybindings(&self) -> Result<Vec<SemanticKeybinding>, String> {
-        Ok(snapshot_keybindings(&self.screen_snapshot()?))
+        Ok(Vec::new())
     }
 
     fn long_press_disabled(&self, id: NodeId) -> Result<bool, String> {
-        Ok(long_press_disabled(&self.screen_snapshot()?, id))
+        let _ = id;
+        Ok(false)
     }
 }
 
-fn snapshot_keybindings(screen: &nsh_testing::snapshot::ScreenSnapshot) -> Vec<SemanticKeybinding> {
-    let mut bindings = Vec::new();
-    if let Some(keymap) = &screen.keymap {
-        bindings.extend(keymap.iter().map(|binding| SemanticKeybinding {
-            id: format!(
-                "keymap.{}.{}",
-                binding.id,
-                binding.keystroke.replace('+', "-")
-            ),
-            chord: binding.keystroke.clone(),
-            ..SemanticKeybinding::default()
-        }));
-    }
-    if let Some(menu) = &screen.app_menu {
-        snapshot_menu_keybindings(menu, &mut Vec::new(), &mut bindings);
-    }
-    bindings
-}
-
-fn snapshot_menu_keybindings(
-    items: &[nsh_testing::snapshot::MenuItemSnapshot],
-    path: &mut Vec<String>,
-    out: &mut Vec<SemanticKeybinding>,
-) {
-    use nsh_core::element::PropEnum;
-    use nsh_testing::snapshot::MenuItemSnapshot;
-    for item in items {
-        match item {
-            MenuItemSnapshot::Submenu {
-                label,
-                enabled: true,
-                items,
-                ..
-            } => {
-                path.push(label.clone());
-                snapshot_menu_keybindings(items, path, out);
-                path.pop();
-            }
-            MenuItemSnapshot::Action {
-                id,
-                label,
-                shortcut: Some(shortcut),
-                enabled: true,
-                role,
-                ..
-            } => {
-                let mut keys = Vec::new();
-                if shortcut.ctrl {
-                    keys.push("ctrl".to_owned());
-                }
-                if shortcut.alt {
-                    keys.push("alt".to_owned());
-                }
-                if shortcut.shift {
-                    keys.push("shift".to_owned());
-                }
-                if shortcut.meta {
-                    keys.push("cmd".to_owned());
-                }
-                keys.push(shortcut.key.to_lowercase());
-                let mut menu_path = path.clone();
-                menu_path.push(label.clone());
-                let fallback = MenuRole::ALL
-                    .iter()
-                    .find(|r| Some(r.js_name()) == role.as_deref())
-                    .map_or("", |r| r.label());
-                out.push(SemanticKeybinding {
-                    id: format!("menu.{}#{}", menu_path.join("/"), id),
-                    chord: keys.join("+"),
-                    label: Some(if label.is_empty() {
-                        fallback.to_owned()
-                    } else {
-                        label.clone()
-                    }),
-                    menu_path: Some(menu_path),
-                    menu_action_id: Some(*id),
-                });
-            }
-            _ => {}
-        }
-    }
-}
-
-/// [`SemanticScene::long_press_disabled`] on `screen`.
 fn long_press_disabled(screen: &impl ScreenData, id: NodeId) -> bool {
     let listens = |view: &ViewData<'_>| {
         view.listens(EventKind::LongPress)
@@ -196,6 +117,7 @@ fn semantic_role(role: AccessibilityRole, kind: Option<ViewKind>, pressable: boo
         AccessibilityRole::Button => "button",
         AccessibilityRole::Link => "link",
         AccessibilityRole::Search => "search",
+        AccessibilityRole::Textbox => "textbox",
         AccessibilityRole::Image => "image",
         AccessibilityRole::ImageButton => "imagebutton",
         AccessibilityRole::KeyboardKey => "keyboardkey",
@@ -217,6 +139,7 @@ fn semantic_role(role: AccessibilityRole, kind: Option<ViewKind>, pressable: boo
         AccessibilityRole::Switch => "switch",
         AccessibilityRole::Tab => "tab",
         AccessibilityRole::Tablist => "tablist",
+        AccessibilityRole::TabPanel => "tabpanel",
         AccessibilityRole::Timer => "timer",
         AccessibilityRole::Toolbar => "toolbar",
         AccessibilityRole::List => "list",

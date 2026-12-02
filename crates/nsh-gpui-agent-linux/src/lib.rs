@@ -419,8 +419,13 @@ impl Native for LinuxNative {
     fn quit(&self) {
         self.native.quit();
     }
-    fn drag_and_hold(&self, from: Point<Points>, to: Point<Points>) -> Result<(), String> {
-        self.native.drag_and_hold(from, to)
+    fn drag_and_hold(
+        &self,
+        from: Point<Points>,
+        to: Point<Points>,
+        options: nsh_testing::DragOptions,
+    ) -> Result<(), String> {
+        self.native.drag_and_hold(from, to, options)
     }
     fn drop_files(&self, at: Point<Points>, uris: Vec<String>) -> Result<(), String> {
         self.native.drop_files(at, uris)

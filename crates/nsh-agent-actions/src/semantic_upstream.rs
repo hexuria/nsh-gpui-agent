@@ -14,17 +14,21 @@ use nsh_core::{Checked, NodeId};
 use nsh_dev::protocol::{AccessibilityNode, PickTarget};
 use nsh_testing::{
     Pick,
-    agent::{Model, RemoteScene, Scene},
+    agent::Scene,
 };
 
-use crate::{SemanticNode, SemanticScene, SemanticTarget};
+use crate::{SemanticNode, SemanticTarget};
+#[cfg(not(feature = "dev-surface"))]
+use crate::SemanticScene;
 
+#[cfg(not(feature = "dev-surface"))]
 impl SemanticScene for Model {
     fn semantic_tree(&self) -> Result<Vec<SemanticNode>, String> {
         upstream_semantic_tree(self)
     }
 }
 
+#[cfg(not(feature = "dev-surface"))]
 impl SemanticScene for RemoteScene {
     fn semantic_tree(&self) -> Result<Vec<SemanticNode>, String> {
         upstream_semantic_tree(self)
@@ -38,7 +42,7 @@ struct Entry<'a> {
     ordinal: usize,
 }
 
-fn upstream_semantic_tree(scene: &impl Scene) -> Result<Vec<SemanticNode>, String> {
+pub(crate) fn upstream_semantic_tree(scene: &impl Scene) -> Result<Vec<SemanticNode>, String> {
     let Some(root) = scene.accessibility(None)? else {
         return Ok(Vec::new());
     };
