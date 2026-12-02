@@ -144,7 +144,13 @@ impl Native for TabNative {
         })());
     }
 
-    fn drag(&self, from: Point<Points>, to: Point<Points>) {
+    fn drag(
+        &self,
+        from: Point<Points>,
+        to: Point<Points>,
+        options: nsh_testing::DragOptions,
+    ) -> Result<(), String> {
+        nsh_testing::agent::refuse_custom_drag("drag", options)?;
         let mut last = from;
         let result = (|| {
             self.pointer(SynthPointerPhase::Move, from, 0)?;
@@ -160,7 +166,8 @@ impl Native for TabNative {
         if result.is_err() {
             let _ = self.pointer(SynthPointerPhase::Up, last, 0);
         }
-        self.record(result);
+        self.record(result.clone());
+        result
     }
 
     fn mouse(&self) -> bool {

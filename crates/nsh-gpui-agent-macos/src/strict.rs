@@ -296,6 +296,30 @@ impl Native for MacStrictNative {
         self.inner.scroll_room(id, horizontal)
     }
 
+    fn scroll_insets(&self, id: NodeId, horizontal: bool) -> (Points, Points) {
+        self.inner.scroll_insets(id, horizontal)
+    }
+
+    fn covered(&self, id: NodeId, at: Point<Points>) -> Option<String> {
+        self.inner.covered(id, at)
+    }
+
+    fn opening(&self) -> bool {
+        self.inner.opening()
+    }
+
+    fn take_unanswered(&self) -> Option<String> {
+        self.inner.take_unanswered()
+    }
+
+    fn try_type_text(&self, text: &str) -> Result<(), String> {
+        self.inner.try_type_text(text)
+    }
+
+    fn try_key(&self, key: Key) -> Result<(), String> {
+        self.inner.try_key(key)
+    }
+
     fn target_window(&self, window: NodeId) -> Result<(), String> {
         self.inner.target_window(window)?;
         *self.target.lock().unwrap_or_else(|e| e.into_inner()) = window;
@@ -334,8 +358,13 @@ impl Native for MacStrictNative {
         self.inner.scroll(at, delta);
     }
 
-    fn drag(&self, from: Point<Points>, to: Point<Points>) {
-        self.inner.drag(from, to);
+    fn drag(
+        &self,
+        from: Point<Points>,
+        to: Point<Points>,
+        options: nsh_testing::DragOptions,
+    ) -> Result<(), String> {
+        self.inner.drag(from, to, options)
     }
 
     fn mouse(&self) -> bool {

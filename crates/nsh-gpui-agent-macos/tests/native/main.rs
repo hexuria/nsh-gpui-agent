@@ -5,11 +5,15 @@
 //! Run the shared adapter listener checks with:
 //! `NSH_AGENT_LISTENER_CHECK_ONLY=1 cargo test -p nsh-gpui-agent-macos --features dev-agent --test native -- --ignored`
 
-#[cfg(all(target_os = "macos", not(feature = "gpui-agent-server")))]
+#[cfg(all(
+    target_os = "macos",
+    feature = "dev-surface",
+    not(feature = "gpui-agent-server")
+))]
 mod agent_listener;
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "dev-surface"))]
 mod agent_support;
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "dev-surface"))]
 mod native_agent;
 
 fn main() {
@@ -25,11 +29,12 @@ fn main() {
     {
         nsh_gpui_agent_macos::install();
         if std::env::var_os("NSH_AGENT_LISTENER_CHECK_ONLY").is_some() {
-            #[cfg(not(feature = "gpui-agent-server"))]
+            #[cfg(all(feature = "dev-surface", not(feature = "gpui-agent-server")))]
             agent_listener::run();
             #[cfg(feature = "gpui-agent-server")]
             panic!("the adapter listener checks must run without gpui-agent-server");
         } else {
+            #[cfg(feature = "dev-surface")]
             native_agent::run();
         }
     }

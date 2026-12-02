@@ -291,6 +291,30 @@ impl Native for IosNative {
     fn scroll_room(&self, id: NodeId, horizontal: bool) -> Option<(Points, Points)> {
         self.native.scroll_room(id, horizontal)
     }
+    fn scroll_insets(&self, id: NodeId, horizontal: bool) -> (Points, Points) {
+        self.native.scroll_insets(id, horizontal)
+    }
+
+    fn covered(&self, id: NodeId, at: Point<Points>) -> Option<String> {
+        self.native.covered(id, at)
+    }
+
+    fn opening(&self) -> bool {
+        self.native.opening()
+    }
+
+    fn take_unanswered(&self) -> Option<String> {
+        self.native.take_unanswered()
+    }
+
+    fn try_type_text(&self, text: &str) -> Result<(), String> {
+        self.native.try_type_text(text)
+    }
+
+    fn try_key(&self, key: Key) -> Result<(), String> {
+        self.native.try_key(key)
+    }
+
     fn viewport(&self) -> Size<Points> {
         self.native.viewport()
     }
@@ -303,8 +327,13 @@ impl Native for IosNative {
     fn scroll(&self, at: Point<Points>, delta: Point<Points>) {
         self.native.scroll(at, delta);
     }
-    fn drag(&self, from: Point<Points>, to: Point<Points>) {
-        self.native.drag(from, to);
+    fn drag(
+        &self,
+        from: Point<Points>,
+        to: Point<Points>,
+        options: nsh_testing::DragOptions,
+    ) -> Result<(), String> {
+        self.native.drag(from, to, options)
     }
     fn paste(&self, content: &nsh_core::PasteEvent) -> Result<(), String> {
         self.native.paste(content)

@@ -14,6 +14,10 @@ workspace = true
 [features]
 default = ["dev-agent"]
 dev-agent = []
+# TODO(development-surface): macOS attach needs set_surface_hook,
+# OpenedSurface/SurfaceAttachment, SurfaceHandle/Surface, NshView, the native
+# driver, input synthesis, text input/menu internals and window accessors.
+dev-surface = []
 gpui-agent = []
 gpui-agent-server = ["gpui-agent"]
 

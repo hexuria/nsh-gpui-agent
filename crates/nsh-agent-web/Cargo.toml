@@ -11,13 +11,19 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = []
+# TODO(development-surface): upstream v0.8.0 exposes no nsh-cli library,
+# set_web_session_hook/WebSession, or TestStep::Page route into the page player.
+dev-surface = ["dep:nsh-cli"]
+
 [dependencies]
 anyhow.workspace = true
 base64.workspace = true
 getrandom.workspace = true
 log.workspace = true
 nsh-agent-actions.workspace = true
-nsh-cli.workspace = true
+nsh-cli = { workspace = true, optional = true }
 nsh-core.workspace = true
 nsh-dev = { workspace = true, features = ["server"] }
 nsh-gpui-agent = { workspace = true, features = ["dev-agent"] }

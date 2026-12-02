@@ -1,6 +1,6 @@
 //! Adapter from the shared Native Shell test agent to the GPUI-agent protocol.
 
-#[cfg(all(target_os = "ios", feature = "ios"))]
+#[cfg(all(target_os = "ios", feature = "ios", feature = "dev-surface"))]
 pub mod ios;
 
 #[cfg(feature = "dev-agent")]
@@ -1644,11 +1644,22 @@ mod tests {
             Ok(None)
         }
 
-        fn dialogs(&self) -> Result<Vec<nsh_core::Dialog>, String> {
+        fn layout(&self, _: &str) -> Result<Option<nsh_dev::protocol::ViewLayout>, String> {
+            Ok(None)
+        }
+
+        fn accessibility(
+            &self,
+            _: Option<&str>,
+        ) -> Result<Option<nsh_dev::protocol::AccessibilityNode>, String> {
+            Ok(None)
+        }
+
+        fn dialogs(&self) -> Result<Vec<nsh_core::AlertDialogRequest>, String> {
             Ok(Vec::new())
         }
 
-        fn pending_dialog(&self) -> Result<Option<nsh_core::Dialog>, String> {
+        fn pending_dialog(&self) -> Result<Option<nsh_core::AlertDialogRequest>, String> {
             Ok(None)
         }
 
@@ -1931,8 +1942,14 @@ mod tests {
             self.scrolls.lock().unwrap().push((at, delta));
         }
 
-        fn drag(&self, from: Point<Points>, to: Point<Points>) {
+        fn drag(
+            &self,
+            from: Point<Points>,
+            to: Point<Points>,
+            _: nsh_testing::DragOptions,
+        ) -> Result<(), String> {
             self.drags.lock().unwrap().push((from, to));
+            Ok(())
         }
 
         fn type_text(&self, _: &str) {}

@@ -17,12 +17,18 @@ use nsh_core::{
 };
 use nsh_dev::protocol::PickTarget;
 use nsh_testing::{
-    Pick,
+    DragOptions, Pick,
     agent::{Key, LANDING, Native, Scene},
 };
 
 mod failure;
+#[cfg(feature = "dev-surface")]
 mod screen_data;
+#[cfg(feature = "dev-surface")]
+#[path = "semantic_dev_surface.rs"]
+mod semantic;
+#[cfg(not(feature = "dev-surface"))]
+#[path = "semantic_upstream.rs"]
 mod semantic;
 #[cfg(test)]
 mod tests;
@@ -2325,7 +2331,9 @@ impl Agent {
         if self.native.hit_at(to)?.is_none() {
             return Err("drag destination is offscreen or unavailable".into());
         }
-        self.native.drag(origin, to);
+        self.native
+            .drag(origin, to, DragOptions::default())
+            .map(drop)?;
         self.settled()
     }
 
@@ -2347,7 +2355,9 @@ impl Agent {
         self.settled()?;
         let from = self.node_point_without_reveal(from, &from_selector)?;
         let to = self.node_point_without_reveal(to, &to_selector)?;
-        self.native.drag(from, to);
+        self.native
+            .drag(from, to, DragOptions::default())
+            .map(drop)?;
         self.settled()
     }
 
@@ -2365,7 +2375,9 @@ impl Agent {
         if self.native.hit_at(to)?.is_none() {
             return Err("drag destination is offscreen or unavailable".into());
         }
-        self.native.drag(origin, to);
+        self.native
+            .drag(origin, to, DragOptions::default())
+            .map(drop)?;
         self.settled()
     }
 

@@ -1,14 +1,22 @@
 //! Opt-in GPUI-agent Web sessions for a binary built on the NSH CLI.
 
+#[cfg(feature = "dev-surface")]
 mod cdp;
+#[cfg(feature = "dev-surface")]
 mod pairing;
+#[cfg(feature = "dev-surface")]
 mod synth;
+#[cfg(feature = "dev-surface")]
 mod tab_native;
+#[cfg(feature = "dev-surface")]
 mod ui;
+#[cfg(feature = "dev-surface")]
 mod web_agent;
+#[cfg(feature = "dev-surface")]
 mod web_native;
 
 /// Runs the NSH CLI with opt-in Web automation support.
+#[cfg(feature = "dev-surface")]
 pub fn main() -> std::process::ExitCode {
     if let Err(error) = web_agent::config() {
         eprintln!("error: {error:#}");
@@ -21,6 +29,7 @@ pub fn main() -> std::process::ExitCode {
     nsh_cli::main()
 }
 
+#[cfg(feature = "dev-surface")]
 fn attach(session: &nsh_cli::WebSession<'_>) -> anyhow::Result<Option<Box<dyn std::any::Any>>> {
     let Some((addr, token)) = web_agent::config()? else {
         return Ok(None);
@@ -36,4 +45,15 @@ fn attach(session: &nsh_cli::WebSession<'_>) -> anyhow::Result<Option<Box<dyn st
         token,
         web_agent::tab_mode(),
     )?)))
+}
+
+/// Clean upstream v0.8.0 cannot attach to its command line or reach the page
+/// player without `TestStep::Page`; the direct-CDP route is not implemented
+/// in this pass.
+#[cfg(not(feature = "dev-surface"))]
+pub fn main() -> std::process::ExitCode {
+    eprintln!(
+        "nsh-agent-web: upstream nsh 0.8.0 has no nsh-cli library/WebSession hook and no TestStep::Page; web automation waits for the development-surface kit patch or a direct-CDP rewrite"
+    );
+    std::process::ExitCode::FAILURE
 }

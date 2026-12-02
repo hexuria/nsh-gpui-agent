@@ -350,6 +350,30 @@ impl Native for WindowsNative {
     fn scroll_room(&self, id: NodeId, horizontal: bool) -> Option<(Points, Points)> {
         self.native.scroll_room(id, horizontal)
     }
+    fn scroll_insets(&self, id: NodeId, horizontal: bool) -> (Points, Points) {
+        self.native.scroll_insets(id, horizontal)
+    }
+
+    fn covered(&self, id: NodeId, at: Point<Points>) -> Option<String> {
+        self.native.covered(id, at)
+    }
+
+    fn opening(&self) -> bool {
+        self.native.opening()
+    }
+
+    fn take_unanswered(&self) -> Option<String> {
+        self.native.take_unanswered()
+    }
+
+    fn try_type_text(&self, text: &str) -> Result<(), String> {
+        self.native.try_type_text(text)
+    }
+
+    fn try_key(&self, key: Key) -> Result<(), String> {
+        self.native.try_key(key)
+    }
+
     fn target_window(&self, window: NodeId) -> Result<(), String> {
         let result = self.native.target_window(window);
         if result.is_ok() {
@@ -381,8 +405,13 @@ impl Native for WindowsNative {
     fn scroll(&self, at: Point<Points>, delta: Point<Points>) {
         self.native.scroll(at, delta);
     }
-    fn drag(&self, from: Point<Points>, to: Point<Points>) {
-        self.native.drag(from, to);
+    fn drag(
+        &self,
+        from: Point<Points>,
+        to: Point<Points>,
+        options: nsh_testing::DragOptions,
+    ) -> Result<(), String> {
+        self.native.drag(from, to, options)
     }
     fn mouse(&self) -> bool {
         self.native.mouse()
@@ -957,7 +986,12 @@ mod attachment_tests {
         fn scroll(&self, _: Point<Points>, _: Point<Points>) {
             unreachable!()
         }
-        fn drag(&self, _: Point<Points>, _: Point<Points>) {
+        fn drag(
+            &self,
+            _: Point<Points>,
+            _: Point<Points>,
+            _: nsh_testing::DragOptions,
+        ) -> Result<(), String> {
             unreachable!()
         }
         fn type_text(&self, _: &str) {

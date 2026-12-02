@@ -11,6 +11,12 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = []
+# TODO(development-surface): the exact snapshot tree needs Screen::mounted/children,
+# test ids, event masks, keymaps, menus, text spans and canvas data clean upstream does not expose.
+dev-surface = []
+
 [dependencies]
 log.workspace = true
 nsh-core.workspace = true
