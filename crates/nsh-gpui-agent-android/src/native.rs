@@ -287,8 +287,13 @@ impl Native for AndroidStrictNative {
         self.inner.press_keys(keys)
     }
 
-    fn drag_and_hold(&self, from: Point<Points>, to: Point<Points>) -> Result<(), String> {
-        self.inner.drag_and_hold(from, to)
+    fn drag_and_hold(
+        &self,
+        from: Point<Points>,
+        to: Point<Points>,
+        options: nsh_testing::DragOptions,
+    ) -> Result<(), String> {
+        self.inner.drag_and_hold(from, to, options)
     }
 
     fn drop_files(&self, at: Point<Points>, uris: Vec<String>) -> Result<(), String> {
