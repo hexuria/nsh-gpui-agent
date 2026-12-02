@@ -658,39 +658,6 @@ fn gate_scene(kind: nsh_core::ViewKind, disabled: bool, clip_root: bool) -> Arc<
     model
 }
 
-#[cfg(feature = "dev-surface")]
-fn clipped_gate_scene() -> Arc<Model> {
-    use nsh_core::MountItem;
-
-    let model = gate_scene(nsh_core::ViewKind::View, false, false);
-    model.apply(&MountBatch {
-        items: vec![
-            MountItem::Create {
-                id: 3,
-                kind: nsh_core::ViewKind::View,
-            },
-            MountItem::Insert {
-                parent: 1,
-                child: 3,
-                before: None,
-            },
-            MountItem::Insert {
-                parent: 3,
-                child: 2,
-                before: None,
-            },
-            MountItem::ViewStyle {
-                id: 3,
-                style: Box::new(nsh_core::ViewStyle {
-                    overflow_hidden: true,
-                    ..Default::default()
-                }),
-            },
-        ],
-    });
-    model
-}
-
 fn system_action_agent(
     input: bool,
     focused: Option<NodeId>,
@@ -3257,7 +3224,7 @@ fn clipping_ancestor_without_native_bounds_fails_closed() {
     use nsh_core::geometry::Size;
 
     let agent = gate_agent(
-        clipped_gate_scene(),
+        gate_scene(nsh_core::ViewKind::View, false, true),
         Ok(Some(2)),
         &[(
             2,
@@ -3281,14 +3248,14 @@ fn clipping_ancestor_without_native_bounds_fails_closed() {
 fn strict_actionability_preserves_a_selected_point_inside_partial_clip() {
     use nsh_core::geometry::Size;
 
-    let model = clipped_gate_scene();
+    let model = gate_scene(nsh_core::ViewKind::View, false, true);
     let clip_bounds = Bounds::new(point(px(40.0), px(0.0)), size(px(60.0), px(100.0)));
     let target_bounds = Bounds::new(point(px(20.0), px(0.0)), size(px(60.0), px(100.0)));
     let hits = Arc::new(Mutex::new(Vec::new()));
     let agent = gate_agent(
         model,
         Ok(Some(2)),
-        &[(3, clip_bounds), (2, target_bounds)],
+        &[(1, clip_bounds), (2, target_bounds)],
         Size::new(px(100.0), px(100.0)),
         hits,
         Arc::new(std::sync::atomic::AtomicUsize::new(0)),
@@ -3343,9 +3310,9 @@ fn strict_explicit_point_outside_the_visible_target_is_an_error() {
     let clip_bounds = Bounds::new(point(px(40.0), px(0.0)), size(px(60.0), px(100.0)));
     let target_bounds = Bounds::new(point(px(20.0), px(0.0)), size(px(60.0), px(100.0)));
     let agent = gate_agent(
-        clipped_gate_scene(),
+        gate_scene(nsh_core::ViewKind::View, false, true),
         Ok(Some(2)),
-        &[(3, clip_bounds), (2, target_bounds)],
+        &[(1, clip_bounds), (2, target_bounds)],
         Size::new(px(100.0), px(100.0)),
         Arc::new(Mutex::new(Vec::new())),
         Arc::new(std::sync::atomic::AtomicUsize::new(0)),
@@ -3840,10 +3807,10 @@ fn a_swipe_default_distance_stays_inside_when_clipping_moves_the_origin() {
     // Clipping moves the drag origin to the visible sliver's middle: the
     // default distance must fit from that origin, not the node's own
     // center (which sits lower and would send the endpoint offscreen).
-    let model = clipped_gate_scene();
+    let model = gate_scene(nsh_core::ViewKind::View, false, true);
     let bounds = [
         (
-            3,
+            1,
             Bounds::new(point(px(0.0), px(45.0)), size(px(100.0), px(55.0))),
         ),
         (

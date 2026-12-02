@@ -236,13 +236,15 @@ impl StrictNative for IosNative {
         let Some(id) = binding.keymap_id() else {
             return Err(NATIVE_KEYBINDING_UNSUPPORTED.into());
         };
-        let _ = id;
-        // The iOS development surface does not yet expose the mounted
-        // key-command dispatcher. Needed kit signature:
-        // `pub fn key_command(&self, id: &str) -> bool` on
-        // `nsh_platform_ios::dev::MountedViews<'_>`; without it the plug
-        // cannot fire one exact keymap binding rather than its chord.
-        Err(NATIVE_KEYBINDING_UNSUPPORTED.into())
+        let fired = self
+            .surface
+            .with_views(move |_, _, mounted| mounted.key_command(id))
+            .unwrap_or(false);
+        if fired {
+            Ok(())
+        } else {
+            Err("the window is gone".to_owned())
+        }
     }
 
     fn input_selections(&self, ids: &[NodeId]) -> std::collections::HashMap<NodeId, (u32, u32)> {

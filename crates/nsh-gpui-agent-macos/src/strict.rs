@@ -308,8 +308,8 @@ impl StrictNative for MacStrictNative {
         let Some(id) = binding.keymap_id() else {
             return Err(nsh_agent_actions::NATIVE_KEYBINDING_UNSUPPORTED.into());
         };
-        let _ = id;
-        self.inner.press_keys(&binding.chord)
+        self.on_main(move |surface, _| surface.key_command(id))
+            .ok_or_else(|| "the window is gone".to_owned())
     }
 
     fn text_menu(&self) -> Option<TextMenu> {

@@ -66,34 +66,14 @@ pub(crate) fn surface_roots(surface: &Rc<Surface>) -> Vec<NshView> {
     roots
 }
 
-/// The logical child views nearest below `view`, walked through AppKit
-/// containers. The kit keeps `NshView::child_views` crate-private; this
-/// preserves the development tool's read without mutating the view tree.
+/// The logical child views below `view`, as the surface mounted them.
 pub(crate) fn child_views(view: &NshView) -> Vec<NshView> {
-    fn nearest(ns: &NSView, out: &mut Vec<NshView>) {
-        for child in ns.subviews().iter() {
-            if let Some(view) = NshView::from_ns(&child) {
-                out.push(view);
-            } else {
-                nearest(&child, out);
-            }
-        }
-    }
-    let mut out = Vec::new();
-    nearest(view.ns(), &mut out);
-    out
+    view.child_views()
 }
 
-/// The nearest logical parent view above `view`, through host containers.
+/// The logical parent view above `view`, as the surface mounted it.
 pub(crate) fn parent_view(view: &NshView) -> Option<NshView> {
-    let mut current = superview(view.ns());
-    while let Some(native) = current {
-        if let Some(parent) = NshView::from_ns(&native) {
-            return Some(parent);
-        }
-        current = superview(&native);
-    }
-    None
+    view.parent_view()
 }
 
 /// Hit-tests `window` at `window_point` in window coordinates.
