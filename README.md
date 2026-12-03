@@ -325,7 +325,7 @@ Added on 2026-11-23 with the doors of the same day:
   longer ambiguous.
 - **A request aimed at one of the app's own windows stays in that window** on Linux and Windows: hit tests, the
   focus check and resizing use the window doors. The main window's path is unchanged. iOS has no app windows.
-- **A viewport screenshot can name any node in the window to capture.** `gpui-agent screenshot --out print.png
+- **A viewport screenshot can name a window or any node in it.** `gpui-agent screenshot --out print.png
   --target print-sheet` captures the window containing `print-sheet` through `Native::window_screenshot`; omitting
   `--target` keeps the main-window capture. In `mode=scrolled`, `--target` keeps its upstream meaning (the scroll
   view to stitch). The strict adapter's tree needs no window selector: nodes of every open app window are already

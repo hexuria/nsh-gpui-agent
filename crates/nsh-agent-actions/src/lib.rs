@@ -1429,6 +1429,15 @@ impl Agent {
         self.native.window_screenshot(self.scene.window_of(id)?)
     }
 
+    /// Captures the app window `window` names as actual PNG bytes.
+    pub fn native_named_window_screenshot(&self, window: &str) -> Result<Vec<u8>, String> {
+        let root = self
+            .scene
+            .window_root(window)?
+            .ok_or_else(|| format!("target_gone: {window}"))?;
+        self.native.window_screenshot(root)
+    }
+
     /// Whether actions require native hit-test proof before dispatch.
     pub fn requires_native_hit_test(&self) -> bool {
         self.require_hit_test

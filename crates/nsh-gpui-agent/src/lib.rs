@@ -133,13 +133,18 @@ impl NshAgentHost {
         self
     }
 
-    fn node_id(&self, target: &str) -> Result<NodeId, String> {
+    fn lookup_node_id(&self, target: &str) -> Result<Option<NodeId>, String> {
         self.agent.settle()?;
         let nodes = self.agent.semantic_nodes()?;
         let ids = stable_ids(&nodes);
-        ids.iter()
+        Ok(ids
+            .iter()
             .find(|(_, id)| id.as_str() == target)
-            .map(|(node, _)| *node)
+            .map(|(node, _)| *node))
+    }
+
+    fn node_id(&self, target: &str) -> Result<NodeId, String> {
+        self.lookup_node_id(target)?
             .ok_or_else(|| format!("target_gone: {target}"))
     }
 
@@ -500,9 +505,12 @@ impl AgentHost for NshAgentHost {
         }
         let path = gpui_agent::require_screenshot_path(spec.path)?;
         let png = match spec.target {
-            // A viewport target names any node in the window to capture;
-            // `scrolled` keeps the upstream meaning and is refused above.
-            Some(target) => self.agent.native_window_screenshot(self.node_id(target)?)?,
+            // A viewport target names a window or any node in it; `scrolled`
+            // keeps the upstream meaning and is refused above.
+            Some(target) => match self.lookup_node_id(target)? {
+                Some(id) => self.agent.native_window_screenshot(id)?,
+                None => self.agent.native_named_window_screenshot(target)?,
+            },
             None => self.agent.native_screenshot()?,
         };
         self.require_available()?;
@@ -1713,6 +1721,14 @@ mod tests {
         fn window_of(&self, id: NodeId) -> Result<NodeId, String> {
             Ok(if id == 7 { 70 } else { nsh_core::ROOT_ID })
         }
+
+        fn window_root(&self, id: &str) -> Result<Option<NodeId>, String> {
+            Ok(match id {
+                "main" => Some(nsh_core::ROOT_ID),
+                "print" => Some(70),
+                _ => None,
+            })
+        }
     }
 
     impl SemanticScene for SnapshotScene {
@@ -2080,6 +2096,26 @@ mod tests {
 
         assert_eq!(*shots.lock().unwrap(), vec![70]);
         assert!(find_ui(&host.snapshot().nodes, "print-sheet").is_some());
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn a_viewport_screenshot_target_can_name_the_window() {
+        let scene = SnapshotScene(Ok(sample_nodes()), 1, Default::default());
+        let native = SnapshotNative::new(true, None, false);
+        let shots = native.window_shots.clone();
+        let directory = std::env::temp_dir().join(format!(
+            "nsh-gpui-agent-named-window-shot-{}",
+            std::process::id()
+        ));
+        let host = snapshot_host_with_native(scene, native).with_screenshot_directory(&directory);
+        let path = Some("shot.png".into());
+        let target = Some("print".into());
+        let spec = ScreenshotSpec::from_op(&path, ScreenshotMode::Viewport, &target, None);
+
+        host.screenshot(spec).unwrap();
+
+        assert_eq!(*shots.lock().unwrap(), vec![70]);
         let _ = std::fs::remove_dir_all(directory);
     }
 
