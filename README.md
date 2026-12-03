@@ -240,6 +240,14 @@ One build-time difference remains: because the doors are dev-gated, `nsh-platfor
 feature even when a consumer selects only the in-process server. That compiles upstream development support into such
 a build. Input provenance, settle behavior, file drops, surface ownership and window lookup match buwiz.
 
+The strict macOS adapter also advertises `file_panel.choose`. It drives the application's one visible
+`NSOpenPanel` or `NSSavePanel` through the panel's own keyboard interface: Command-Shift-G, a typed directory or
+path, and Return. Because modern panel content is an `NSRemoteView`, AppKit subview introspection cannot find the
+panel's controls. The operation is confined to a scratch directory chosen when the application process is launched:
+pass `--gpui-agent-file-root=<scratch directory>` (or, when the platform launcher cannot add an argument,
+`GPUI_AGENT_FILE_ROOT=<scratch directory>`). A recipe can name a path inside that root but cannot widen it; paths
+outside it, ambiguous panels and missing panels are refused.
+
 While AppKit's editing menu is open over an input, or NSH's selectable-text menu is open, a snapshot ends with
 `system-text-menu` as on Android: role `menu`, fixed item ids such as `system-text-menu-copy`, and no item titles.
 Pressing Cut, Copy, Paste or Select All goes through AppKit's menu action path. Cut and Copy are refused over masked

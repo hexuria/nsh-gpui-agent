@@ -27,8 +27,12 @@ pub(super) fn pump() {
     NSRunLoop::currentRunLoop().runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.001));
 }
 
-pub(super) fn until(what: &str, mut ready: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+pub(super) fn until(what: &str, ready: impl FnMut() -> bool) {
+    until_for(10, what, ready);
+}
+
+pub(super) fn until_for(seconds: u64, what: &str, mut ready: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(seconds);
     while !ready() {
         assert!(Instant::now() < deadline, "{what} never happened");
         pump();
@@ -36,12 +40,19 @@ pub(super) fn until(what: &str, mut ready: impl FnMut() -> bool) {
 }
 
 pub(super) fn worker<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    worker_for(10, f)
+}
+
+pub(super) fn worker_for<T: Send + 'static>(
+    seconds: u64,
+    f: impl FnOnce() -> T + Send + 'static,
+) -> T {
     let (tx, rx) = mpsc::sync_channel(1);
     let thread = std::thread::spawn(move || {
         tx.send(f()).ok();
     });
     let mut result = None;
-    until("the native agent worker", || match rx.try_recv() {
+    until_for(seconds, "the native agent worker", || match rx.try_recv() {
         Ok(value) => {
             result = Some(value);
             true
