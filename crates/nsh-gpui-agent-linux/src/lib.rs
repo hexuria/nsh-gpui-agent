@@ -135,6 +135,26 @@ impl StrictNative for LinuxNative {
         use nsh_core::keymap::Keystroke;
         let stroke =
             Keystroke::parse(keys, nsh_core::platform::Os::Linux).map_err(|e| e.to_string())?;
+        // Under X11 the host's key delivery is XTest's: the X server sends
+        // the chord as a keyboard's own events, and GTK's whole key path
+        // (shortcut controllers, the focus' traversal and key bindings,
+        // the input method) runs on them — every parseable chord is
+        // deliverable, Tab's traversal included, so nothing is refused.
+        let real_keys = self
+            .surface
+            .on_main(|_| {
+                gtk::gdk::Display::default()
+                    .map(|display| display.type_().name() == "GdkX11Display")
+                    .unwrap_or(false)
+            })
+            .unwrap_or(false);
+        if real_keys {
+            return Ok(());
+        }
+        // Off X11 there is no XTest, and the host's widgets'-signals
+        // fallback delivers only what `synthesized` covers, beyond the
+        // keymap's own bindings: refusing the rest here is the honesty the
+        // fallback cannot report itself (its unmatched keys drop silently).
         let has_binding = self
             .surface
             .on_main(move |surface| surface.supports(stroke))
