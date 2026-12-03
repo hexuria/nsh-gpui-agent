@@ -325,11 +325,16 @@ Added on 2026-11-23 with the doors of the same day:
   longer ambiguous.
 - **A request aimed at one of the app's own windows stays in that window** on Linux and Windows: hit tests, the
   focus check and resizing use the window doors. The main window's path is unchanged. iOS has no app windows.
+- **A viewport screenshot can name a window or any node in it.** `gpui-agent screenshot --out print.png
+  --target print-sheet` captures the window containing `print-sheet` through `Native::window_screenshot`; omitting
+  `--target` keeps the main-window capture. In `mode=scrolled`, `--target` keeps its upstream meaning (the scroll
+  view to stitch). The strict adapter's tree needs no window selector: nodes of every open app window are already
+  in one snapshot.
 
 What live runs in a real app have shown (eBIRForms, whose print preview is a second window):
 
 - **Linux:** the second window is its own root in the tree. A press inside it was verified and a resize reached
-  it, while the main window kept answering. A screenshot aimed at it still returns the main window.
+  it, while the main window kept answering.
 - **macOS:** a second window is not reachable when the app uses the in-process server (feature
   `gpui-agent-server`, which eBIRForms does on macOS). One listener serves the first surface; the second window is
   not in the tree and every request lands on the main window. That server also does not advertise `press` or
