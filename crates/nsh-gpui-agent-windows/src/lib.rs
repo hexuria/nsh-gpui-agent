@@ -459,17 +459,42 @@ impl Native for WindowsNative {
     }
     fn screenshot(&self) -> Result<Vec<u8>, String> {
         self.laid_out()?;
+        let target = *self.window.lock().unwrap_or_else(PoisonError::into_inner);
+        if target != nsh_core::ROOT_ID {
+            return self.native.window_screenshot(target);
+        }
         self.native.screenshot()
     }
     fn resize(&self, width: Points, height: Points) -> Result<(), String> {
         let target = *self.window.lock().unwrap_or_else(PoisonError::into_inner);
         if target != nsh_core::ROOT_ID {
-            let (w, h) = (width.0 as i32, height.0 as i32);
-            return self
-                .on_main(move |surface| surface.resize_window(target, w, h))
-                .unwrap_or(false)
-                .then_some(())
-                .ok_or_else(|| format!("window {target} is not mounted"));
+            let (mut w, mut h) = (width.0 as i32, height.0 as i32);
+            for _ in 0..3 {
+                let resized = self
+                    .on_main(move |surface| surface.resize_window(target, w, h))
+                    .unwrap_or(false);
+                if !resized {
+                    return Err(format!("window {target} is not mounted"));
+                }
+                let state = self.native.window_state(target)?;
+                let Some(state) = state else {
+                    return Err(format!("window {target} is not mounted"));
+                };
+                let dw = (width.0 - state.content_bounds.size.width.0).round() as i32;
+                let dh = (height.0 - state.content_bounds.size.height.0).round() as i32;
+                if dw == 0 && dh == 0 {
+                    return Ok(());
+                }
+                w += dw;
+                h += dh;
+            }
+            let state = self.native.window_state(target)?;
+            return Err(format!(
+                "window {target}'s client area is {:?} after resizing, not {}x{}",
+                state.map(|state| state.content_bounds.size),
+                width.0,
+                height.0
+            ));
         }
         self.native.resize(width, height)
     }
