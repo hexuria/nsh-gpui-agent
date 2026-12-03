@@ -58,6 +58,11 @@ pub const SOFTWARE_KEYBOARD_FEATURE: &str = "software_keyboard";
 /// inside its target (`within`, gpui-agent 0.5.0).
 pub const PRESS_WITHIN_FEATURE: &str = "press_within";
 
+/// The `hello.features` entry and invoke name of the native open/save panel driver.
+/// macOS confines paths to the scratch root configured outside the recipe
+/// (`GPUI_AGENT_FILE_ROOT`); other platforms do not advertise the feature.
+pub const FILE_PANEL_FEATURE: &str = "file_panel.choose";
+
 /// A `within` offset as a point in the target's own frame.
 fn within_point(within: &gpui_agent::protocol::PointOffset) -> Point<Points> {
     Point::new(Points(within.x as f32), Points(within.y as f32))
@@ -586,6 +591,9 @@ impl NshAgentHost {
                 ]);
             }
         }
+        if self.agent.supports_file_panel() {
+            names.push(FILE_PANEL_FEATURE);
+        }
         if self.agent.supports_secondary_press() {
             names.push(gpui_agent::protocol::SECONDARY_PRESS_FEATURE);
         }
@@ -764,6 +772,16 @@ impl NshAgentHost {
                         Point::new(Points(origin.x.0 + dx), Points(origin.y.0 + dy)),
                     )?;
                 }
+                Ok(DispatchResult::empty())
+            }
+            FILE_PANEL_FEATURE => {
+                let path = args
+                    .get("path")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| {
+                        "invoke `file_panel.choose` requires a string path".to_owned()
+                    })?;
+                self.agent.choose_file_panel(std::path::Path::new(path))?;
                 Ok(DispatchResult::empty())
             }
             "viewport" => {
@@ -1749,6 +1767,9 @@ mod tests {
         holds: HoldLog,
         /// Whether this fake is a capable desktop backend.
         input_capabilities: bool,
+        /// Whether this fake drives native file panels, and the paths it chose.
+        file_panel: bool,
+        file_panel_paths: Arc<std::sync::Mutex<Vec<PathBuf>>>,
     }
 
     impl SnapshotNative {
@@ -1778,6 +1799,8 @@ mod tests {
                 right_clicks: Arc::default(),
                 holds: Arc::default(),
                 input_capabilities: false,
+                file_panel: false,
+                file_panel_paths: Arc::default(),
             }
         }
     }
@@ -1805,6 +1828,21 @@ mod tests {
             } else {
                 Ok(())
             }
+        }
+
+        fn supports_file_panel(&self) -> bool {
+            self.file_panel
+        }
+
+        fn choose_file_panel(&self, path: &std::path::Path) -> Result<(), String> {
+            if !self.file_panel {
+                return Err(nsh_agent_actions::FILE_PANEL_UNSUPPORTED.into());
+            }
+            self.file_panel_paths
+                .lock()
+                .unwrap()
+                .push(path.to_path_buf());
+            Ok(())
         }
 
         fn supports_secondary_press(&self) -> bool {
@@ -3251,6 +3289,58 @@ mod tests {
             assert!(error.contains("cannot carry"), "{error}");
         }
         assert!(right_clicks.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn file_panel_invoke_is_gated_and_reaches_the_native_driver() {
+        let mut native = SnapshotNative::new(true, None, false);
+        native.file_panel = true;
+        let paths = native.file_panel_paths.clone();
+        let mut host = snapshot_host_with_native(
+            SnapshotScene(Ok(sample_nodes()), 1, Default::default()),
+            native,
+        );
+        assert!(
+            host.hello()
+                .features
+                .iter()
+                .any(|name| name == FILE_PANEL_FEATURE)
+        );
+        host.dispatch(&Op::Invoke {
+            name: FILE_PANEL_FEATURE.into(),
+            args: serde_json::json!({"path":"/tmp/scratch/export.zip"}),
+        })
+        .unwrap();
+        assert_eq!(
+            paths.lock().unwrap().as_slice(),
+            [std::path::PathBuf::from("/tmp/scratch/export.zip")]
+        );
+        let error = host
+            .dispatch(&Op::Invoke {
+                name: FILE_PANEL_FEATURE.into(),
+                args: serde_json::json!({}),
+            })
+            .unwrap_err();
+        assert!(error.contains("requires a string path"), "{error}");
+
+        let mut host = snapshot_host_with_native(
+            SnapshotScene(Ok(sample_nodes()), 1, Default::default()),
+            SnapshotNative::new(true, None, false),
+        );
+        assert!(
+            !host
+                .hello()
+                .features
+                .iter()
+                .any(|name| name == FILE_PANEL_FEATURE)
+        );
+        let error = host
+            .dispatch(&Op::Invoke {
+                name: FILE_PANEL_FEATURE.into(),
+                args: serde_json::json!({"path":"/tmp/scratch/export.zip"}),
+            })
+            .unwrap_err();
+        assert!(error.contains("unsupported"), "{error}");
     }
 
     #[test]

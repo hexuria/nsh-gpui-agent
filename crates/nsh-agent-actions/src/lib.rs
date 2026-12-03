@@ -63,6 +63,65 @@ pub enum SwipeDirection {
     Right,
 }
 
+/// Error returned by platforms that cannot drive a native file panel.
+pub const FILE_PANEL_UNSUPPORTED: &str = "native file panels are unsupported on this platform";
+
+/// Checks that `path` stays inside the already-existing scratch `root`.
+///
+/// The root is canonicalized once; the target itself need not exist (a save
+/// path), but its parent must. Every existing component is canonicalized, so
+/// a symlink inside the root cannot escape it. The returned path is absolute
+/// and starts with the canonical root.
+pub fn confined_file_panel_path(
+    root: &std::path::Path,
+    path: &std::path::Path,
+) -> Result<std::path::PathBuf, String> {
+    use std::path::Component;
+
+    if !root.is_absolute() {
+        return Err("the file-panel scratch root must be absolute".into());
+    }
+    if !path.is_absolute() {
+        return Err("the file-panel path must be absolute".into());
+    }
+    if path
+        .components()
+        .any(|part| matches!(part, Component::ParentDir))
+    {
+        return Err("the file-panel path must not contain `..`".into());
+    }
+    let root = root
+        .canonicalize()
+        .map_err(|e| format!("the file-panel scratch root cannot be read: {e}"))?;
+    if !root.is_dir() {
+        return Err("the file-panel scratch root is not a directory".into());
+    }
+    let resolved = match std::fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            return Err("the file-panel path must not be a symlink".into());
+        }
+        Ok(_) => path
+            .canonicalize()
+            .map_err(|e| format!("the file-panel path cannot be read: {e}"))?,
+        Err(_) => {
+            let parent = path
+                .parent()
+                .ok_or_else(|| "the file-panel path has no parent".to_owned())?;
+            let name = path
+                .file_name()
+                .ok_or_else(|| "the file-panel path has no file name".to_owned())?;
+            let parent = parent
+                .canonicalize()
+                .map_err(|e| format!("the file-panel parent cannot be read: {e}"))?;
+            parent.join(name)
+        }
+    };
+    if !resolved.starts_with(&root) {
+        return Err("the file-panel path is outside the scratch root".into());
+    }
+    Ok(resolved)
+}
+
 /// The native destination represented by a semantic node.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, PartialEq)]
 #[non_exhaustive]
@@ -440,6 +499,19 @@ pub trait StrictNative: Native {
         let _ = binding;
         Err(NATIVE_KEYBINDING_UNSUPPORTED.into())
     }
+    /// Whether this backend can drive the platform's open/save file panels.
+    fn supports_file_panel(&self) -> bool {
+        false
+    }
+
+    /// Chooses `path` in the one file panel currently showing. The path must
+    /// already have been confined by the platform to its configured scratch
+    /// root; other platforms return [`FILE_PANEL_UNSUPPORTED`].
+    fn choose_file_panel(&self, path: &std::path::Path) -> Result<(), String> {
+        let _ = path;
+        Err(FILE_PANEL_UNSUPPORTED.into())
+    }
+
     /// Whether the app currently has native window focus.
     fn app_focused(&self) -> bool {
         false
@@ -1250,6 +1322,16 @@ impl Agent {
     /// [`Native::take_failure`].
     pub fn take_native_failure(&self) -> Option<String> {
         self.native.take_failure()
+    }
+
+    /// Whether this backend drives native file panels.
+    pub fn supports_file_panel(&self) -> bool {
+        self.native.supports_file_panel()
+    }
+
+    /// Chooses `path` in the native file panel currently showing.
+    pub fn choose_file_panel(&self, path: &std::path::Path) -> Result<(), String> {
+        self.native.choose_file_panel(path)
     }
 
     /// Whether the native app window currently has focus.

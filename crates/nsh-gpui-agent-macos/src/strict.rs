@@ -269,6 +269,17 @@ impl StrictNative for MacStrictNative {
         .unwrap_or_else(|| Err("the window is gone".to_owned()))
     }
 
+    fn supports_file_panel(&self) -> bool {
+        true
+    }
+
+    fn choose_file_panel(&self, path: &std::path::Path) -> Result<(), String> {
+        if !self.available() {
+            return Err("the window is gone".to_owned());
+        }
+        crate::file_panel::choose(path)
+    }
+
     fn clipboard_generation(&self) -> Option<u64> {
         on_main_thread(crate::text_input_probe::clipboard_generation)
     }

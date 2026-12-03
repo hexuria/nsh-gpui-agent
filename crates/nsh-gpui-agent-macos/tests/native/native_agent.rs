@@ -10,6 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use block2::RcBlock;
 use gpui_agent::{AgentHost as _, Op, PressButton as AgentPressButton};
 use nsh_agent_actions::{Agent as StrictAgent, SemanticScene, StrictNative, TextMenu};
 use nsh_base::input;
@@ -22,14 +23,14 @@ use nsh_platform_macos::{
     objc2::{MainThreadMarker, MainThreadOnly, Message, rc::Retained, sel},
     objc2_app_kit::{
         NSAccessibility, NSApplication, NSApplicationActivationPolicy, NSBackingStoreType,
-        NSEventModifierFlags, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardTypeString, NSView,
-        NSWindow, NSWindowStyleMask,
+        NSEventModifierFlags, NSMenu, NSMenuItem, NSModalResponseOK, NSOpenPanel, NSPasteboard,
+        NSPasteboardTypeString, NSSavePanel, NSView, NSWindow, NSWindowStyleMask,
     },
     objc2_foundation::{NSPoint, NSRect, NSSize, NSString},
 };
 use nsh_testing::agent::{Agent as TestAgent, Model, Native as _, Scene};
 
-use super::agent_support::{pump, until, worker};
+use super::agent_support::{pump, until, worker, worker_for};
 
 static MAIN_CLICKS: AtomicUsize = AtomicUsize::new(0);
 static SECONDARY_CLICKS: AtomicUsize = AtomicUsize::new(0);
@@ -179,6 +180,19 @@ fn call<T: Send + 'static>(
 ) -> T {
     let owned = native.take().unwrap();
     let (owned, result) = worker(move || {
+        let result = f(&*owned);
+        (owned, result)
+    });
+    *native = Some(owned);
+    result
+}
+
+fn call_panel<T: Send + 'static>(
+    native: &mut Option<Box<dyn StrictNative>>,
+    f: impl FnOnce(&dyn StrictNative) -> T + Send + 'static,
+) -> T {
+    let owned = native.take().unwrap();
+    let (owned, result) = worker_for(20, move || {
         let result = f(&*owned);
         (owned, result)
     });
@@ -783,6 +797,140 @@ fn input_selections_clipboard_and_text_menu(model: Arc<Model>, surface_key: u64,
     println!("native_agent: input_selections_clipboard_and_text_menu");
 }
 
+fn file_panels(surface_key: u64, main: &NSWindow) {
+    let mut native = Some(Box::new(MacStrictNative::new(
+        surface_key,
+        Arc::new(AtomicBool::new(true)),
+    )) as Box<dyn StrictNative>);
+    let root = std::env::temp_dir()
+        .canonicalize()
+        .unwrap()
+        .join(format!("nsh-agent-file-panel-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    // SAFETY: the harness runs on one test at a time and the panels below are
+    // driven before this test returns.
+    unsafe { std::env::set_var("GPUI_AGENT_FILE_ROOT", &root) };
+
+    let open_target = root.join("chosen.txt");
+    std::fs::write(&open_target, b"chosen").unwrap();
+    let save_target = root.join("saved-name.txt");
+
+    let mtm = MainThreadMarker::from(main);
+
+    // A real open panel as a sheet. The completion block records only the
+    // modal response; the panel itself stays alive in this scope for the
+    // URL assertion.
+    let open = NSOpenPanel::new(mtm);
+    open.setCanChooseFiles(true);
+    open.setCanChooseDirectories(false);
+    let open_response = Arc::new(std::sync::Mutex::new(None));
+    let record = open_response.clone();
+    let open_block = RcBlock::new(move |response| {
+        *record.lock().unwrap() = Some(response);
+    });
+    open.beginSheetModalForWindow_completionHandler(main, &open_block);
+    pump();
+    let result = call_panel(&mut native, {
+        let open_target = open_target.clone();
+        move |native| native.choose_file_panel(&open_target)
+    });
+    if let Err(error) = &result {
+        eprintln!(
+            "open panel driver error {error}; completion {:?}; visible {} key {} directory {:?}",
+            open_response.lock().unwrap(),
+            open.isVisible(),
+            open.isKeyWindow(),
+            open.directoryURL()
+                .and_then(|url| url.path().map(|path| path.to_string()))
+        );
+        eprintln!(
+            "open panel urls {:?}, first responder {:?}",
+            open.URLs()
+                .iter()
+                .filter_map(|url| url.path().map(|path| path.to_string()))
+                .collect::<Vec<_>>(),
+            open.firstResponder()
+                .map(|item| item.class().name().to_string_lossy().into_owned())
+        );
+    }
+    result.unwrap();
+    until("the open panel completion", || {
+        open_response.lock().unwrap().is_some()
+    });
+    assert_eq!(*open_response.lock().unwrap(), Some(NSModalResponseOK));
+    let chosen = open
+        .URLs()
+        .iter()
+        .next()
+        .and_then(|url| url.path().map(|path| path.to_string()))
+        .expect("the open panel chose a file");
+    assert_eq!(
+        std::path::PathBuf::from(chosen).canonicalize().unwrap(),
+        open_target.canonicalize().unwrap()
+    );
+
+    // A real save panel as a sheet. Saving returns the URL; AppKit does not
+    // create the file.
+    let save = NSSavePanel::new(mtm);
+    save.setNameFieldStringValue(&NSString::from_str("wrong.txt"));
+    let save_response = Arc::new(std::sync::Mutex::new(None));
+    let record = save_response.clone();
+    let save_block = RcBlock::new(move |response| {
+        *record.lock().unwrap() = Some(response);
+    });
+    save.beginSheetModalForWindow_completionHandler(main, &save_block);
+    pump();
+    let result = call_panel(&mut native, {
+        let save_target = save_target.clone();
+        move |native| native.choose_file_panel(&save_target)
+    });
+    if let Err(error) = &result {
+        eprintln!(
+            "save panel driver error {error}; completion {:?}; visible {} key {} directory {:?}; name {:?}; first responder {:?}",
+            save_response.lock().unwrap(),
+            save.isVisible(),
+            save.isKeyWindow(),
+            save.directoryURL()
+                .and_then(|url| url.path().map(|path| path.to_string())),
+            save.nameFieldStringValue().to_string(),
+            save.firstResponder()
+                .map(|item| item.class().name().to_string_lossy().into_owned())
+        );
+    }
+    result.unwrap();
+    until("the save panel completion", || {
+        save_response.lock().unwrap().is_some()
+    });
+    assert_eq!(*save_response.lock().unwrap(), Some(NSModalResponseOK));
+    let chosen = save
+        .URL()
+        .and_then(|url| url.path().map(|path| path.to_string()))
+        .expect("the save panel chose a file");
+    assert_eq!(std::path::PathBuf::from(chosen), save_target);
+
+    // The confinement is enforced before a panel is touched, even while one
+    // is showing.
+    let refused = NSSavePanel::new(mtm);
+    let refused_response = Arc::new(std::sync::Mutex::new(None));
+    let record = refused_response.clone();
+    let refused_block = RcBlock::new(move |response| {
+        *record.lock().unwrap() = Some(response);
+    });
+    refused.beginSheetModalForWindow_completionHandler(main, &refused_block);
+    pump();
+    let result = call_panel(&mut native, |native| {
+        native.choose_file_panel(std::path::Path::new("/etc/passwd"))
+    });
+    assert!(result.is_err(), "outside the scratch root must be refused");
+    unsafe { refused.cancel(None) };
+    until("the refused save panel cancellation", || {
+        refused_response.lock().unwrap().is_some()
+    });
+
+    let _ = std::fs::remove_dir_all(&root);
+    println!("native_agent: file_panels");
+}
+
 fn collect_ui_nodes(node: &gpui_agent::UiNode) -> Vec<&gpui_agent::UiNode> {
     let mut out = vec![node];
     for child in &node.children {
@@ -855,6 +1003,7 @@ pub(super) fn run() {
         targeted_key_and_group_rejection(model.clone(), &mut native, key, &main, &surface.view());
     type_moves_focus_to_the_target_input(model.clone(), key, &main);
     input_selections_clipboard_and_text_menu(model.clone(), key, &main);
+    file_panels(key, &main);
     named_click_changes_only_secondary(agent, model, &secondary_window(mtm));
     surface.stop();
     main.close();

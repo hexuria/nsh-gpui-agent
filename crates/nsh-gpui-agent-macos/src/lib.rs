@@ -39,7 +39,8 @@ static MODELS: LazyLock<Mutex<HashMap<u64, Weak<Model>>>> =
 #[doc(hidden)]
 pub use crate::strict::MacStrictNative;
 
-pub mod provenance;
+mod file_panel;
+mod provenance;
 
 pub use provenance::{Input, on_input};
 mod strict;
