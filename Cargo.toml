@@ -20,7 +20,6 @@ nsh-agent-actions = { path = "crates/nsh-agent-actions" }
 nsh-gpui-agent = { path = "crates/nsh-gpui-agent" }
 gpui-agent = "=0.6.0"
 anyhow = "1"
-ctor = "1"
 jni = "0.21"
 # One NSH per build: every nsh-* crate comes from branch `line/0.8.0` of the
 # fork, pinned to the tested commit (see README.md, "Which NSH to use"). An app that builds NSH from its

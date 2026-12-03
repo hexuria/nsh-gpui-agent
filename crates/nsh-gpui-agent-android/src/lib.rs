@@ -18,10 +18,16 @@ fn native(_registry: &mut Registry) {
 }
 
 /// Installs the surface hook as the shared library is loaded. Waiting for
-/// the native-module entry would be too late: the development host asks its
-/// hook before it builds the session that enumerates UI sets.
-#[cfg(target_os = "android")]
-#[ctor::ctor(unsafe)]
-fn install() {
-    android::register();
-}
+/// the native-module entry is too late: the development host asks its hook
+/// before it builds the session that enumerates UI sets. Registration is
+/// idempotent: the later native-module entry sees the hook already installed
+/// and does not replace it.
+#[cfg(all(target_os = "android", feature = "dev-surface"))]
+#[used]
+#[unsafe(link_section = ".init_array")]
+static INSTALL_SURFACE_HOOK: extern "C" fn() = {
+    extern "C" fn install() {
+        android::register();
+    }
+    install
+};
