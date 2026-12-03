@@ -20,6 +20,6 @@ ctor.workspace = true
 jni.workspace = true
 log.workspace = true
 nsh-agent-actions.workspace = true
-nsh-gpui-agent = { workspace = true, features = ["dev-agent"] }
+nsh-gpui-agent = { workspace = true, features = ["dev-agent", "dev-surface"] }
 nsh-platform-android = { workspace = true, default-features = false, features = ["dev"] }
 nsh-testing = { workspace = true, features = ["agent"] }
