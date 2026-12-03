@@ -334,7 +334,7 @@ Added on 2026-11-23 with the doors of the same day:
 What live runs in a real app have shown (eBIRForms, whose print preview is a second window):
 
 - **Linux:** the second window is its own root in the tree. A press inside it was verified and a resize reached
-  it, while the main window kept answering. A viewport screenshot aimed at a node in it now captures that window.
+  it, while the main window kept answering.
 - **macOS:** a second window is not reachable when the app uses the in-process server (feature
   `gpui-agent-server`, which eBIRForms does on macOS). One listener serves the first surface; the second window is
   not in the tree and every request lands on the main window. That server also does not advertise `press` or
