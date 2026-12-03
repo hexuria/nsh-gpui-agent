@@ -1,0 +1,6 @@
+minimized tree rc: 0
+minimized press rc: 0
+minimized screenshot rc: 0
+covered tree rc: 0
+covered press rc: 0
+covered screenshot rc: 0

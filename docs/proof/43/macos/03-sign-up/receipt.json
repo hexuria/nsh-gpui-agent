@@ -1,0 +1,174 @@
+{
+ "v": 1,
+ "fingerprint": "fnv1a64:43543a8a45f8e8c5",
+ "session_reused": true,
+ "elapsed_ms": 7141,
+ "screenshots": [
+  {
+   "path": "<evidence>/03-sign-up/slice-2-shots/011-s11.png",
+   "ok": true
+  },
+  {
+   "path": "<evidence>/03-sign-up/slice-2-shots/016-s16.png",
+   "ok": true
+  },
+  {
+   "path": "<evidence>/03-sign-up/slice-2-shots/017-s17.png",
+   "ok": true
+  },
+  {
+   "path": "<evidence>/03-sign-up/slice-2-shots/019-s19.png",
+   "ok": true
+  }
+ ],
+ "recipe": "sign-up.wants",
+ "steps": [
+  {
+   "id": "s1",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 375
+  },
+  {
+   "id": "s2",
+   "ok": true,
+   "elapsed_ms": 21
+  },
+  {
+   "id": "s3",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 381
+  },
+  {
+   "id": "s4",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 346
+  },
+  {
+   "id": "s5",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 371
+  },
+  {
+   "id": "s6",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 335
+  },
+  {
+   "id": "s7",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 347
+  },
+  {
+   "id": "s8",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 325
+  },
+  {
+   "id": "s9",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 353
+  },
+  {
+   "id": "s10",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 407
+  },
+  {
+   "id": "s11",
+   "ok": true,
+   "elapsed_ms": 26
+  },
+  {
+   "id": "s12",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 398
+  },
+  {
+   "id": "s13",
+   "ok": true,
+   "elapsed_ms": 16
+  },
+  {
+   "id": "s14",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 408,
+   "screenshot": {
+    "path": "<evidence>/03-sign-up/slice-2-shots/011-s11.png",
+    "ok": true
+   }
+  },
+  {
+   "id": "s15",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 433
+  },
+  {
+   "id": "s16",
+   "ok": true,
+   "elapsed_ms": 23
+  },
+  {
+   "id": "s17",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 399
+  },
+  {
+   "id": "s18",
+   "ok": true,
+   "elapsed_ms": 19
+  },
+  {
+   "id": "s19",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 429,
+   "screenshot": {
+    "path": "<evidence>/03-sign-up/slice-2-shots/016-s16.png",
+    "ok": true
+   }
+  },
+  {
+   "id": "s20",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 1621,
+   "screenshot": {
+    "path": "<evidence>/03-sign-up/slice-2-shots/017-s17.png",
+    "ok": true
+   }
+  },
+  {
+   "id": "s21",
+   "ok": true,
+   "elapsed_ms": 14
+  },
+  {
+   "id": "s22",
+   "ok": true,
+   "elapsed_ms": 83,
+   "screenshot": {
+    "path": "<evidence>/03-sign-up/slice-2-shots/019-s19.png",
+    "ok": true
+   }
+  }
+ ],
+ "fingerprints": [
+  "fnv1a64:93f8d21e81fecb8c",
+  "fnv1a64:43543a8a45f8e8c5"
+ ],
+ "split": true,
+ "ok": true
+}

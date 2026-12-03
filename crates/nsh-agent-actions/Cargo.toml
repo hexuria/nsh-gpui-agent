@@ -11,6 +11,12 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = []
+# The exact snapshot tree uses the development-surface kit's mounted-view data:
+# test ids, event masks, keymaps, menus, text spans and canvas data upstream does not expose.
+dev-surface = []
+
 [dependencies]
 log.workspace = true
 nsh-core.workspace = true

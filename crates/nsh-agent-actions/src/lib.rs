@@ -17,13 +17,21 @@ use nsh_core::{
 };
 use nsh_dev::protocol::PickTarget;
 use nsh_testing::{
-    Pick,
+    DragOptions, Pick,
     agent::{Key, LANDING, Native, Scene},
 };
 
 mod failure;
+#[cfg(feature = "dev-surface")]
 mod screen_data;
+#[cfg(feature = "dev-surface")]
+#[path = "semantic_dev_surface.rs"]
 mod semantic;
+#[cfg(not(feature = "dev-surface"))]
+#[path = "semantic_default.rs"]
+mod semantic;
+#[cfg(not(feature = "dev-surface"))]
+mod semantic_upstream;
 #[cfg(test)]
 mod tests;
 
@@ -1416,6 +1424,20 @@ impl Agent {
         self.native.screenshot()
     }
 
+    /// Captures the window node `id` is in as actual PNG bytes.
+    pub fn native_window_screenshot(&self, id: NodeId) -> Result<Vec<u8>, String> {
+        self.native.window_screenshot(self.scene.window_of(id)?)
+    }
+
+    /// Captures the app window `window` names as actual PNG bytes.
+    pub fn native_named_window_screenshot(&self, window: &str) -> Result<Vec<u8>, String> {
+        let root = self
+            .scene
+            .window_root(window)?
+            .ok_or_else(|| format!("target_gone: {window}"))?;
+        self.native.window_screenshot(root)
+    }
+
     /// Whether actions require native hit-test proof before dispatch.
     pub fn requires_native_hit_test(&self) -> bool {
         self.require_hit_test
@@ -2325,7 +2347,9 @@ impl Agent {
         if self.native.hit_at(to)?.is_none() {
             return Err("drag destination is offscreen or unavailable".into());
         }
-        self.native.drag(origin, to);
+        self.native
+            .drag(origin, to, DragOptions::default())
+            .map(drop)?;
         self.settled()
     }
 
@@ -2347,7 +2371,9 @@ impl Agent {
         self.settled()?;
         let from = self.node_point_without_reveal(from, &from_selector)?;
         let to = self.node_point_without_reveal(to, &to_selector)?;
-        self.native.drag(from, to);
+        self.native
+            .drag(from, to, DragOptions::default())
+            .map(drop)?;
         self.settled()
     }
 
@@ -2365,7 +2391,9 @@ impl Agent {
         if self.native.hit_at(to)?.is_none() {
             return Err("drag destination is offscreen or unavailable".into());
         }
-        self.native.drag(origin, to);
+        self.native
+            .drag(origin, to, DragOptions::default())
+            .map(drop)?;
         self.settled()
     }
 

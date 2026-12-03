@@ -135,6 +135,26 @@ impl StrictNative for LinuxNative {
         use nsh_core::keymap::Keystroke;
         let stroke =
             Keystroke::parse(keys, nsh_core::platform::Os::Linux).map_err(|e| e.to_string())?;
+        // Under X11 the host's key delivery is XTest's: the X server sends
+        // the chord as a keyboard's own events, and GTK's whole key path
+        // (shortcut controllers, the focus' traversal and key bindings,
+        // the input method) runs on them — every parseable chord is
+        // deliverable, Tab's traversal included, so nothing is refused.
+        let real_keys = self
+            .surface
+            .on_main(|_| {
+                gtk::gdk::Display::default()
+                    .map(|display| display.type_().name() == "GdkX11Display")
+                    .unwrap_or(false)
+            })
+            .unwrap_or(false);
+        if real_keys {
+            return Ok(());
+        }
+        // Off X11 there is no XTest, and the host's widgets'-signals
+        // fallback delivers only what `synthesized` covers, beyond the
+        // keymap's own bindings: refusing the rest here is the honesty the
+        // fallback cannot report itself (its unmatched keys drop silently).
         let has_binding = self
             .surface
             .on_main(move |surface| surface.supports(stroke))
@@ -242,6 +262,30 @@ impl Native for LinuxNative {
     fn scroll_room(&self, id: NodeId, horizontal: bool) -> Option<(Points, Points)> {
         self.native.scroll_room(id, horizontal)
     }
+    fn scroll_insets(&self, id: NodeId, horizontal: bool) -> (Points, Points) {
+        self.native.scroll_insets(id, horizontal)
+    }
+
+    fn covered(&self, id: NodeId, at: Point<Points>) -> Option<String> {
+        self.native.covered(id, at)
+    }
+
+    fn opening(&self) -> bool {
+        self.native.opening()
+    }
+
+    fn take_unanswered(&self) -> Option<String> {
+        self.native.take_unanswered()
+    }
+
+    fn try_type_text(&self, text: &str) -> Result<(), String> {
+        self.native.try_type_text(text)
+    }
+
+    fn try_key(&self, key: Key) -> Result<(), String> {
+        self.native.try_key(key)
+    }
+
     fn target_window(&self, window: NodeId) -> Result<(), String> {
         let result = self.native.target_window(window);
         if result.is_ok() {
@@ -273,8 +317,13 @@ impl Native for LinuxNative {
     fn scroll(&self, at: Point<Points>, delta: Point<Points>) {
         self.native.scroll(at, delta);
     }
-    fn drag(&self, from: Point<Points>, to: Point<Points>) {
-        self.native.drag(from, to);
+    fn drag(
+        &self,
+        from: Point<Points>,
+        to: Point<Points>,
+        options: nsh_testing::DragOptions,
+    ) -> Result<(), String> {
+        self.native.drag(from, to, options)
     }
     fn mouse(&self) -> bool {
         self.native.mouse()
@@ -390,8 +439,13 @@ impl Native for LinuxNative {
     fn quit(&self) {
         self.native.quit();
     }
-    fn drag_and_hold(&self, from: Point<Points>, to: Point<Points>) -> Result<(), String> {
-        self.native.drag_and_hold(from, to)
+    fn drag_and_hold(
+        &self,
+        from: Point<Points>,
+        to: Point<Points>,
+        options: nsh_testing::DragOptions,
+    ) -> Result<(), String> {
+        self.native.drag_and_hold(from, to, options)
     }
     fn drop_files(&self, at: Point<Points>, uris: Vec<String>) -> Result<(), String> {
         self.native.drop_files(at, uris)

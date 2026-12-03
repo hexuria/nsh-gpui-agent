@@ -14,7 +14,10 @@ workspace = true
 [features]
 default = []
 dev-agent = []
-ios = ["dev-agent", "dep:nsh-platform-ios", "dep:objc2", "dep:objc2-core-foundation", "dep:objc2-foundation", "dep:objc2-ui-kit"]
+# TODO(development-surface): iOS attach needs set_surface_hook, OpenedSurface,
+# SurfaceAttachment and the public iOS surface type.
+dev-surface = ["nsh-agent-actions/dev-surface"]
+ios = ["dev-agent", "dev-surface", "dep:nsh-platform-ios", "dep:objc2", "dep:objc2-core-foundation", "dep:objc2-foundation", "dep:objc2-ui-kit"]
 
 [dependencies]
 gpui-agent.workspace = true

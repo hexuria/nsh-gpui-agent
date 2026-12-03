@@ -12,8 +12,11 @@ publish.workspace = true
 workspace = true
 
 [features]
-default = ["dev-agent"]
+default = ["dev-agent", "dev-surface"]
 dev-agent = []
+# Uses the kit's development surface (`nsh-platform-macos/dev`) and restores
+# the exact in-process semantic tree through `nsh-agent-actions`.
+dev-surface = ["nsh-agent-actions/dev-surface"]
 gpui-agent = []
 gpui-agent-server = ["gpui-agent"]
 

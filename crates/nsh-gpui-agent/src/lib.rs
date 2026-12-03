@@ -1,6 +1,6 @@
 //! Adapter from the shared Native Shell test agent to the GPUI-agent protocol.
 
-#[cfg(all(target_os = "ios", feature = "ios"))]
+#[cfg(all(target_os = "ios", feature = "ios", feature = "dev-surface"))]
 pub mod ios;
 
 #[cfg(feature = "dev-agent")]
@@ -133,13 +133,18 @@ impl NshAgentHost {
         self
     }
 
-    fn node_id(&self, target: &str) -> Result<NodeId, String> {
+    fn lookup_node_id(&self, target: &str) -> Result<Option<NodeId>, String> {
         self.agent.settle()?;
         let nodes = self.agent.semantic_nodes()?;
         let ids = stable_ids(&nodes);
-        ids.iter()
+        Ok(ids
+            .iter()
             .find(|(_, id)| id.as_str() == target)
-            .map(|(node, _)| *node)
+            .map(|(node, _)| *node))
+    }
+
+    fn node_id(&self, target: &str) -> Result<NodeId, String> {
+        self.lookup_node_id(target)?
             .ok_or_else(|| format!("target_gone: {target}"))
     }
 
@@ -499,7 +504,15 @@ impl AgentHost for NshAgentHost {
             ));
         }
         let path = gpui_agent::require_screenshot_path(spec.path)?;
-        let png = self.agent.native_screenshot()?;
+        let png = match spec.target {
+            // A viewport target names a window or any node in it; `scrolled`
+            // keeps the upstream meaning and is refused above.
+            Some(target) => match self.lookup_node_id(target)? {
+                Some(id) => self.agent.native_window_screenshot(id)?,
+                None => self.agent.native_named_window_screenshot(target)?,
+            },
+            None => self.agent.native_screenshot()?,
+        };
         self.require_available()?;
         match &self.screenshot_directory {
             Some(directory) => gpui_agent::write_png_in(path, &png, directory),
@@ -562,7 +575,7 @@ impl NshAgentHost {
                     "paste",
                     "viewport",
                 ],
-                _ => vec!["press", "scroll", "hover", "drag", "viewport"],
+                _ => vec!["press", "scroll", "hover", "drag", "paste", "viewport"],
             }
         };
         if !self.tab_mode
@@ -584,6 +597,8 @@ impl NshAgentHost {
                     "system.background",
                     "system.foreground",
                 ]);
+            } else if cfg!(target_os = "ios") {
+                names.extend(["system.keyboard_show", "system.keyboard_hide"]);
             }
         }
         if self.agent.supports_secondary_press() {
@@ -1644,11 +1659,22 @@ mod tests {
             Ok(None)
         }
 
-        fn dialogs(&self) -> Result<Vec<nsh_core::Dialog>, String> {
+        fn layout(&self, _: &str) -> Result<Option<nsh_dev::protocol::ViewLayout>, String> {
+            Ok(None)
+        }
+
+        fn accessibility(
+            &self,
+            _: Option<&str>,
+        ) -> Result<Option<nsh_dev::protocol::AccessibilityNode>, String> {
+            Ok(None)
+        }
+
+        fn dialogs(&self) -> Result<Vec<nsh_core::AlertDialogRequest>, String> {
             Ok(Vec::new())
         }
 
-        fn pending_dialog(&self) -> Result<Option<nsh_core::Dialog>, String> {
+        fn pending_dialog(&self) -> Result<Option<nsh_core::AlertDialogRequest>, String> {
             Ok(None)
         }
 
@@ -1690,6 +1716,18 @@ mod tests {
 
         fn opened_urls(&self) -> Result<Vec<String>, String> {
             Ok(Vec::new())
+        }
+
+        fn window_of(&self, id: NodeId) -> Result<NodeId, String> {
+            Ok(if id == 7 { 70 } else { nsh_core::ROOT_ID })
+        }
+
+        fn window_root(&self, id: &str) -> Result<Option<NodeId>, String> {
+            Ok(match id {
+                "main" => Some(nsh_core::ROOT_ID),
+                "print" => Some(70),
+                _ => None,
+            })
         }
     }
 
@@ -1749,6 +1787,8 @@ mod tests {
         holds: HoldLog,
         /// Whether this fake is a capable desktop backend.
         input_capabilities: bool,
+        /// Window roots this fake was asked to capture.
+        window_shots: Arc<std::sync::Mutex<Vec<NodeId>>>,
     }
 
     impl SnapshotNative {
@@ -1778,6 +1818,7 @@ mod tests {
                 right_clicks: Arc::default(),
                 holds: Arc::default(),
                 input_capabilities: false,
+                window_shots: Arc::default(),
             }
         }
     }
@@ -1931,8 +1972,14 @@ mod tests {
             self.scrolls.lock().unwrap().push((at, delta));
         }
 
-        fn drag(&self, from: Point<Points>, to: Point<Points>) {
+        fn drag(
+            &self,
+            from: Point<Points>,
+            to: Point<Points>,
+            _: nsh_testing::DragOptions,
+        ) -> Result<(), String> {
             self.drags.lock().unwrap().push((from, to));
+            Ok(())
         }
 
         fn type_text(&self, _: &str) {}
@@ -1958,6 +2005,11 @@ mod tests {
         }
         fn screenshot(&self) -> Result<Vec<u8>, String> {
             Err("not available".into())
+        }
+
+        fn window_screenshot(&self, window: NodeId) -> Result<Vec<u8>, String> {
+            self.window_shots.lock().unwrap().push(window);
+            Ok(gpui_agent::screenshot::TEST_PNG.to_vec())
         }
         fn resize(&self, _: Points, _: Points) -> Result<(), String> {
             Ok(())
@@ -2020,6 +2072,51 @@ mod tests {
         visible.hint = Some("search gallery".into());
         visible.grouped = true;
         vec![root, child, visible]
+    }
+
+    #[test]
+    fn a_viewport_screenshot_target_captures_that_nodes_window() {
+        let mut nodes = sample_nodes();
+        let mut print = SemanticNode::default();
+        print.id = 7;
+        print.parent = Some(70);
+        print.test_id = Some("print-sheet".into());
+        nodes.push(print);
+        let scene = SnapshotScene(Ok(nodes), 1, Default::default());
+        let native = SnapshotNative::new(true, None, false);
+        let shots = native.window_shots.clone();
+        let directory =
+            std::env::temp_dir().join(format!("nsh-gpui-agent-window-shot-{}", std::process::id()));
+        let host = snapshot_host_with_native(scene, native).with_screenshot_directory(&directory);
+        let path = Some("shot.png".into());
+        let target = Some("print-sheet".into());
+        let spec = ScreenshotSpec::from_op(&path, ScreenshotMode::Viewport, &target, None);
+
+        host.screenshot(spec).unwrap();
+
+        assert_eq!(*shots.lock().unwrap(), vec![70]);
+        assert!(find_ui(&host.snapshot().nodes, "print-sheet").is_some());
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn a_viewport_screenshot_target_can_name_the_window() {
+        let scene = SnapshotScene(Ok(sample_nodes()), 1, Default::default());
+        let native = SnapshotNative::new(true, None, false);
+        let shots = native.window_shots.clone();
+        let directory = std::env::temp_dir().join(format!(
+            "nsh-gpui-agent-named-window-shot-{}",
+            std::process::id()
+        ));
+        let host = snapshot_host_with_native(scene, native).with_screenshot_directory(&directory);
+        let path = Some("shot.png".into());
+        let target = Some("print".into());
+        let spec = ScreenshotSpec::from_op(&path, ScreenshotMode::Viewport, &target, None);
+
+        host.screenshot(spec).unwrap();
+
+        assert_eq!(*shots.lock().unwrap(), vec![70]);
+        let _ = std::fs::remove_dir_all(directory);
     }
 
     #[test]
@@ -2819,6 +2916,12 @@ mod tests {
             1,
             Default::default()
         ))));
+    }
+
+    #[test]
+    fn desktop_hello_lists_paste() {
+        let hello = snapshot_host_on(PlatformKind::Desktop).hello();
+        assert!(hello.features.iter().any(|name| name == "paste"));
     }
 
     #[test]

@@ -210,15 +210,13 @@ impl StrictNative for IosNative {
     /// guide takes the end frame as the keyboard starts to slide; the agent
     /// counts a frame once it has stayed put (`Agent::keyboard_frame`).
     fn keyboard_frame(&self) -> Result<Option<Bounds<Points>>, String> {
-        let first = !self.guide_laid_out.swap(true, Ordering::AcqRel);
+        let _ = &self.guide_laid_out;
         self.surface
             .with_views(move |_, window, _| {
                 let guide = window.keyboardLayoutGuide();
                 // UIKit makes the guide on first use; its frame is zero until
                 // a layout pass places it.
-                if first {
-                    window.layoutIfNeeded();
-                }
+                window.layoutIfNeeded();
                 let frame = guide.layoutFrame();
                 let bottom_safe_area = window.safeAreaInsets().bottom;
                 (frame.size.height - bottom_safe_area > 1.0).then(|| {
@@ -238,11 +236,15 @@ impl StrictNative for IosNative {
         let Some(id) = binding.keymap_id() else {
             return Err(NATIVE_KEYBINDING_UNSUPPORTED.into());
         };
-        self.surface
+        let fired = self
+            .surface
             .with_views(move |_, _, mounted| mounted.key_command(id))
-            .unwrap_or(false)
-            .then_some(())
-            .ok_or_else(|| "the window is gone".to_owned())
+            .unwrap_or(false);
+        if fired {
+            Ok(())
+        } else {
+            Err("the window is gone".to_owned())
+        }
     }
 
     fn input_selections(&self, ids: &[NodeId]) -> std::collections::HashMap<NodeId, (u32, u32)> {
@@ -257,6 +259,37 @@ impl StrictNative for IosNative {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    /// Shows the editor of the focused input, or resigns it to hide the
+    /// software keyboard. UIKit can show a keyboard only for a first
+    /// responder; unlike Android, hiding resigns that responder, so a show
+    /// needs the input still tracked as focused by the surface.
+    fn keyboard(&self, shown: bool) -> Result<(), String> {
+        let focused = self.native.focused();
+        let done = self
+            .surface
+            .with_views(move |_, window, mounted| {
+                let editor = focused.and_then(|id| {
+                    mounted
+                        .get(id)
+                        .and_then(|container| input_editor(&container))
+                });
+                if shown {
+                    let Some(editor) = editor else {
+                        return Err("no input has the focus".to_owned());
+                    };
+                    return Ok(editor.becomeFirstResponder());
+                }
+                if let Some(editor) = editor {
+                    Ok(editor.resignFirstResponder())
+                } else {
+                    Ok(window.endEditing(true))
+                }
+            })
+            .ok_or_else(|| "the window is gone".to_owned())??;
+        done.then_some(())
+            .ok_or_else(|| "iOS could not change the software keyboard".to_owned())
     }
 
     fn clipboard_generation(&self) -> Option<u64> {
@@ -291,6 +324,30 @@ impl Native for IosNative {
     fn scroll_room(&self, id: NodeId, horizontal: bool) -> Option<(Points, Points)> {
         self.native.scroll_room(id, horizontal)
     }
+    fn scroll_insets(&self, id: NodeId, horizontal: bool) -> (Points, Points) {
+        self.native.scroll_insets(id, horizontal)
+    }
+
+    fn covered(&self, id: NodeId, at: Point<Points>) -> Option<String> {
+        self.native.covered(id, at)
+    }
+
+    fn opening(&self) -> bool {
+        self.native.opening()
+    }
+
+    fn take_unanswered(&self) -> Option<String> {
+        self.native.take_unanswered()
+    }
+
+    fn try_type_text(&self, text: &str) -> Result<(), String> {
+        self.native.try_type_text(text)
+    }
+
+    fn try_key(&self, key: Key) -> Result<(), String> {
+        self.native.try_key(key)
+    }
+
     fn viewport(&self) -> Size<Points> {
         self.native.viewport()
     }
@@ -303,8 +360,13 @@ impl Native for IosNative {
     fn scroll(&self, at: Point<Points>, delta: Point<Points>) {
         self.native.scroll(at, delta);
     }
-    fn drag(&self, from: Point<Points>, to: Point<Points>) {
-        self.native.drag(from, to);
+    fn drag(
+        &self,
+        from: Point<Points>,
+        to: Point<Points>,
+        options: nsh_testing::DragOptions,
+    ) -> Result<(), String> {
+        self.native.drag(from, to, options)
     }
     fn paste(&self, content: &nsh_core::PasteEvent) -> Result<(), String> {
         self.native.paste(content)

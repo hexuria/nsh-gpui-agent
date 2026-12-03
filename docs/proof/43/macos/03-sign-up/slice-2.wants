@@ -1,0 +1,19 @@
+click $tin_field
+type $tin_field $tin
+click new-tp-name
+type new-tp-name $name
+click new-tp-registered_address
+type new-tp-registered_address $address
+click new-tp-zip_code-trigger
+wait_until new-tp-zip_code-search --timeout-ms 5000
+type new-tp-zip_code-search $zip
+wait_until new-tp-zip_code-opt-$zip --timeout-ms 5000
+click new-tp-zip_code-opt-$zip --screenshot
+click new-tp-rdo_code-trigger
+wait_until new-tp-rdo_code-search --timeout-ms 5000
+type new-tp-rdo_code-search $rdo
+wait_until new-tp-rdo_code-opt-$rdo --timeout-ms 5000
+click new-tp-rdo_code-opt-$rdo --screenshot
+click new-tp-save --screenshot
+wait_until nav-home --timeout-ms 10000
+assert context-pill name="Tax profile: $name" --screenshot

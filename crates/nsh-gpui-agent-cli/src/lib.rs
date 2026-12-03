@@ -1,26 +1,39 @@
 //! The Native Shell command line with the plug's Android launch hook.
 
-use std::{
-    any::Any,
-    net::SocketAddr,
-    path::PathBuf,
-    process::{Command, ExitCode},
-};
+use std::process::ExitCode;
 
+#[cfg(feature = "dev-surface")]
+use std::{any::Any, net::SocketAddr, path::PathBuf, process::Command};
+
+#[cfg(feature = "dev-surface")]
 use anyhow::{Context as _, bail};
+#[cfg(feature = "dev-surface")]
 use nsh_cli::{DevelopmentHostLaunch, set_development_host_launch_hook};
 
 /// The development host package every app shares in development.
+#[cfg(feature = "dev-surface")]
 const BUNDLE_ID: &str = "com.longbridge.nsh.host";
 /// Where the host reads its token from, in its private files.
+#[cfg(feature = "dev-surface")]
 const TOKEN_PATH: &str = "files/gpui-agent-token";
 
 /// Runs the command line after installing its hooks.
+#[cfg(feature = "dev-surface")]
 pub fn main() -> ExitCode {
     let _ = set_development_host_launch_hook(android_launch);
     nsh_cli::main()
 }
 
+/// Clean upstream v0.8.0 has no embeddable command line or launch hook.
+#[cfg(not(feature = "dev-surface"))]
+pub fn main() -> ExitCode {
+    eprintln!(
+        "nsh-gpui-agent: upstream nsh 0.8.0 exposes no nsh-cli library/DevelopmentHostLaunch hook; rebuild with the development-surface kit patch"
+    );
+    ExitCode::FAILURE
+}
+
+#[cfg(feature = "dev-surface")]
 /// Hands the agent token to the Android development host when its
 /// environment asks for one (`GPUI_AGENT=1` or `true`).
 fn android_launch(launch: &mut DevelopmentHostLaunch<'_>) -> anyhow::Result<Option<Box<dyn Any>>> {
@@ -48,6 +61,7 @@ fn android_launch(launch: &mut DevelopmentHostLaunch<'_>) -> anyhow::Result<Opti
     })))
 }
 
+#[cfg(feature = "dev-surface")]
 /// Finds adb for cleanup, which happens after the launch object is gone.
 fn adb_path() -> anyhow::Result<PathBuf> {
     let root = ["ANDROID_HOME", "ANDROID_SDK_ROOT"]
@@ -83,13 +97,16 @@ fn adb_path() -> anyhow::Result<PathBuf> {
     Ok(adb)
 }
 
+#[cfg(feature = "dev-surface")]
 /// Removes a token the host did not read (a launch that failed before its
 /// activity did), once the run is over.
+#[cfg(feature = "dev-surface")]
 struct TokenCleanup {
     adb: PathBuf,
     serial: String,
 }
 
+#[cfg(feature = "dev-surface")]
 impl Drop for TokenCleanup {
     fn drop(&mut self) {
         let remove = shell_command(&["run-as", BUNDLE_ID, "rm", "-f", TOKEN_PATH]);
@@ -101,6 +118,7 @@ impl Drop for TokenCleanup {
 
 /// A token is compared byte for byte, and whitespace around it does not
 /// survive every way to a host, so a token with any is refused.
+#[cfg(feature = "dev-surface")]
 fn check_agent_token(token: &str) -> anyhow::Result<()> {
     if token.trim().is_empty() {
         bail!("GPUI_AGENT_TOKEN must not be empty");
@@ -113,6 +131,7 @@ fn check_agent_token(token: &str) -> anyhow::Result<()> {
 
 /// `words` as one command of the device's shell, each quoted: `adb shell`
 /// joins its arguments with spaces and the device's shell parses them.
+#[cfg(feature = "dev-surface")]
 fn shell_command(words: &[&str]) -> String {
     words
         .iter()
@@ -133,6 +152,7 @@ fn shell_command(words: &[&str]) -> String {
 }
 
 #[cfg(test)]
+#[cfg(feature = "dev-surface")]
 mod tests {
     use super::{check_agent_token, shell_command};
 

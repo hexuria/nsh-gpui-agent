@@ -1,0 +1,48 @@
+{
+  "v": 1,
+  "ok": true,
+  "recipe": "open-2551q",
+  "fingerprint": "fnv1a64:76fd54ae5d8fd6da",
+  "session_reused": true,
+  "steps": [
+    {
+      "id": "s1",
+      "ok": true,
+      "delivery_status": "delivered_unverified",
+      "elapsed_ms": 558
+    },
+    {
+      "id": "s2",
+      "ok": true,
+      "elapsed_ms": 23
+    },
+    {
+      "id": "s3",
+      "ok": true,
+      "delivery_status": "delivered_unverified",
+      "elapsed_ms": 339
+    },
+    {
+      "id": "s4",
+      "ok": true,
+      "delivery_status": "delivered_unverified",
+      "elapsed_ms": 568
+    },
+    {
+      "id": "s5",
+      "ok": true,
+      "elapsed_ms": 123,
+      "screenshot": {
+        "path": "<evidence>/06-open-2551q/005-s5.png",
+        "ok": true
+      }
+    }
+  ],
+  "screenshots": [
+    {
+      "path": "<evidence>/06-open-2551q/005-s5.png",
+      "ok": true
+    }
+  ],
+  "elapsed_ms": 1612
+}

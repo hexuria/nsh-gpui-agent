@@ -57,6 +57,15 @@ impl Scene for WithNodes {
     fn pick(&self, selector: &str, target: PickTarget) -> Result<Pick, String> {
         self.2.pick(selector, target)
     }
+    fn layout(&self, selector: &str) -> Result<Option<nsh_dev::protocol::ViewLayout>, String> {
+        self.2.layout(selector)
+    }
+    fn accessibility(
+        &self,
+        selector: Option<&str>,
+    ) -> Result<Option<nsh_dev::protocol::AccessibilityNode>, String> {
+        self.2.accessibility(selector)
+    }
     fn scroll_ancestors(&self, id: NodeId) -> Result<Vec<(NodeId, bool)>, String> {
         self.2.scroll_ancestors(id)
     }
@@ -90,10 +99,10 @@ impl Scene for WithNodes {
     fn input_id(&self, selector: &str) -> Result<Option<NodeId>, String> {
         self.2.input_id(selector)
     }
-    fn dialogs(&self) -> Result<Vec<nsh_core::Dialog>, String> {
+    fn dialogs(&self) -> Result<Vec<nsh_core::AlertDialogRequest>, String> {
         self.2.dialogs()
     }
-    fn pending_dialog(&self) -> Result<Option<nsh_core::Dialog>, String> {
+    fn pending_dialog(&self) -> Result<Option<nsh_core::AlertDialogRequest>, String> {
         self.2.pending_dialog()
     }
     fn answered(&self) -> Result<(), String> {
@@ -144,6 +153,7 @@ impl Scene for WithNodes {
 }
 
 type LongPressRecords = Arc<Mutex<Vec<(Point<Points>, Duration)>>>;
+#[cfg(feature = "dev-surface")]
 type TextBoundsTable = [((NodeId, u32, u32), Bounds<Points>)];
 
 /// A recorded native action: its name, target window and point.
@@ -229,8 +239,14 @@ impl Native for GateNative {
         GATE_SCROLLED.with(|scrolled| scrolled.set(true));
         self.record("scroll", Some(at));
     }
-    fn drag(&self, at: Point<Points>, _: Point<Points>) {
+    fn drag(
+        &self,
+        at: Point<Points>,
+        _: Point<Points>,
+        _: nsh_testing::DragOptions,
+    ) -> Result<(), String> {
         self.record("drag", Some(at));
+        Ok(())
     }
     fn right_click(&self, at: Point<Points>) -> Result<(), String> {
         self.record("right_click", Some(at));
@@ -296,6 +312,16 @@ impl Native for GateNative {
     }
     fn screenshot(&self) -> Result<Vec<u8>, String> {
         Err("unsupported".into())
+    }
+    fn window_screenshot(&self, window: NodeId) -> Result<Vec<u8>, String> {
+        if let Some(windows) = &self.windows {
+            windows
+                .actions
+                .lock()
+                .unwrap()
+                .push(("window_screenshot", window, None));
+        }
+        Ok(vec![137, 80, 78, 71])
     }
     fn resize(&self, _: Points, _: Points) -> Result<(), String> {
         Ok(())
@@ -461,7 +487,14 @@ impl Native for SystemActionNative {
     }
     fn long_press(&self, _: Point<Points>, _: Duration) {}
     fn scroll(&self, _: Point<Points>, _: Point<Points>) {}
-    fn drag(&self, _: Point<Points>, _: Point<Points>) {}
+    fn drag(
+        &self,
+        _: Point<Points>,
+        _: Point<Points>,
+        _: nsh_testing::DragOptions,
+    ) -> Result<(), String> {
+        Ok(())
+    }
     fn type_text(&self, text: &str) {
         self.records.calls.lock().unwrap().push("type");
         self.records
@@ -714,6 +747,7 @@ fn system_action_agent_with(
 /// the event loop's next turn (a posted press, as macOS delivers it), and
 /// `reports_focus` false models a platform whose `focused` never answers
 /// (the trait's default `None`).
+#[cfg(feature = "dev-surface")]
 fn system_action_agent_focus(
     focus_after_settle: bool,
     reports_focus: bool,
@@ -767,6 +801,7 @@ fn system_action_agent_focus(
     (Agent::new(model, Box::new(native)), records)
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn type_node_proceeds_after_settle_when_the_platform_never_reports_focus() {
     // nsh-gpui-agent#26 T1: a native whose `focused` never answers (the
@@ -782,6 +817,7 @@ fn type_node_proceeds_after_settle_when_the_platform_never_reports_focus() {
     );
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn type_node_waits_for_the_focus_the_press_delivers() {
     // macOS posts the press and sends keys at once: the focus the press
@@ -807,6 +843,7 @@ fn type_node_waits_for_the_focus_the_press_delivers() {
     );
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn set_value_node_waits_for_the_focus_the_press_delivers() {
     let (agent, records) = system_action_agent_focus(true, true);
@@ -826,6 +863,7 @@ fn set_value_node_waits_for_the_focus_the_press_delivers() {
     );
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn key_node_waits_for_the_focus_the_press_delivers() {
     let (agent, records) = system_action_agent_focus(true, true);
@@ -845,6 +883,7 @@ fn key_node_waits_for_the_focus_the_press_delivers() {
     );
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn the_focus_error_names_the_node_that_has_the_focus() {
     // T1(c): a press that fails to focus the input while another node
@@ -860,6 +899,7 @@ fn the_focus_error_names_the_node_that_has_the_focus() {
     );
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn paste_node_preserves_focus_and_passes_text_to_native() {
     let (agent, records) = system_action_agent(true, Some(2), None, None);
@@ -874,6 +914,7 @@ fn paste_node_preserves_focus_and_passes_text_to_native() {
     );
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn paste_node_focuses_an_unfocused_input_before_pasting() {
     let (agent, records) = system_action_agent(true, None, None, None);
@@ -891,6 +932,7 @@ fn paste_node_focuses_an_unfocused_input_before_pasting() {
     );
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn type_node_keeps_focus_on_a_focused_input() {
     let (agent, records) = system_action_agent(true, Some(2), None, None);
@@ -905,6 +947,7 @@ fn type_node_keeps_focus_on_a_focused_input() {
     );
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn type_node_focuses_an_unfocused_input_before_typing() {
     let (agent, records) = system_action_agent(true, None, None, None);
@@ -1012,6 +1055,7 @@ fn foreground_when_the_app_comes_forward_is_ok() {
     );
 }
 
+#[cfg(feature = "dev-surface")]
 fn two_window_agent() -> (Agent, Arc<WindowRecords>) {
     use nsh_core::{
         Command, EventMask, InputConfig, MountItem, ViewKind,
@@ -1099,6 +1143,7 @@ fn two_window_agent() -> (Agent, Arc<WindowRecords>) {
     )
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn node_actions_target_their_window_and_switch_back_to_main() {
     for action in [
@@ -1161,6 +1206,25 @@ fn node_actions_target_their_window_and_switch_back_to_main() {
     }
 }
 
+#[cfg(feature = "dev-surface")]
+#[test]
+fn a_window_screenshot_targets_the_window_its_node_is_in() {
+    let (agent, windows) = two_window_agent();
+
+    agent.native_window_screenshot(12).unwrap();
+    agent.native_window_screenshot(2).unwrap();
+
+    let actions = windows.actions.lock().unwrap();
+    assert_eq!(
+        &actions[..],
+        &[
+            ("window_screenshot", 10, None),
+            ("window_screenshot", 1, None)
+        ]
+    );
+}
+
+#[cfg(feature = "dev-surface")]
 #[test]
 fn point_actions_keep_the_explicitly_selected_window() {
     let (agent, windows) = two_window_agent();
@@ -1182,6 +1246,7 @@ fn point_actions_keep_the_explicitly_selected_window() {
     );
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn missing_nodes_and_cross_window_drags_dispatch_no_input() {
     let (agent, windows) = two_window_agent();
@@ -1197,6 +1262,7 @@ fn missing_nodes_and_cross_window_drags_dispatch_no_input() {
     assert!(windows.targets.lock().unwrap().is_empty());
 }
 
+#[cfg(feature = "dev-surface")]
 fn secondary_press_agent() -> (Agent, Arc<WindowRecords>) {
     use nsh_core::{EventMask, MountItem, ViewProps};
 
@@ -1267,6 +1333,7 @@ fn secondary_options(modifiers: &[KeyModifier]) -> PressOptions {
     PressOptions::new(PressButton::Secondary, modifiers.to_vec())
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn secondary_press_uses_context_menu_actionability_not_primary_pressability() {
     let (agent, windows) = secondary_press_agent();
@@ -1309,6 +1376,7 @@ fn secondary_press_uses_context_menu_actionability_not_primary_pressability() {
     );
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn pointer_modifiers_wrap_the_press_and_release_on_every_outcome() {
     let (agent, windows) = secondary_press_agent();
@@ -1414,10 +1482,19 @@ fn secondary_press_scroll_clear_rechecks_post_scroll_tree_and_preserves_scroll_c
         fn input_id(&self, selector: &str) -> Result<Option<NodeId>, String> {
             self.remote.input_id(selector)
         }
-        fn dialogs(&self) -> Result<Vec<nsh_core::Dialog>, String> {
+        fn layout(&self, selector: &str) -> Result<Option<nsh_dev::protocol::ViewLayout>, String> {
+            self.remote.layout(selector)
+        }
+        fn accessibility(
+            &self,
+            selector: Option<&str>,
+        ) -> Result<Option<nsh_dev::protocol::AccessibilityNode>, String> {
+            self.remote.accessibility(selector)
+        }
+        fn dialogs(&self) -> Result<Vec<nsh_core::AlertDialogRequest>, String> {
             self.remote.dialogs()
         }
-        fn pending_dialog(&self) -> Result<Option<nsh_core::Dialog>, String> {
+        fn pending_dialog(&self) -> Result<Option<nsh_core::AlertDialogRequest>, String> {
             self.remote.pending_dialog()
         }
         fn answered(&self) -> Result<(), String> {
@@ -1601,6 +1678,7 @@ fn secondary_press_respects_require_hit_test_false() {
     );
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn hidden_text_input_marks_hidden_context_menu_owners_and_blocks_parent_secondary_press() {
     use nsh_core::{EventMask, MountItem, ViewKind, ViewProps};
@@ -1682,6 +1760,7 @@ fn hidden_text_input_marks_hidden_context_menu_owners_and_blocks_parent_secondar
     );
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn unavailable_node_window_dispatches_no_input() {
     let (mut agent, windows) = two_window_agent();
@@ -1710,6 +1789,7 @@ fn unavailable_node_window_dispatches_no_input() {
     assert!(windows.actions.lock().unwrap().is_empty());
 }
 
+#[cfg(feature = "dev-surface")]
 fn long_press_only_scene(disabled: bool) -> Arc<Model> {
     use nsh_core::{EventMask, MountItem, ViewKind, ViewProps};
 
@@ -1760,6 +1840,7 @@ fn gate_agent(
     )
 }
 
+#[cfg(feature = "dev-surface")]
 fn gate_long_press_agent(model: Arc<Model>, long_presses: LongPressRecords) -> Agent {
     let bounds = [(
         2,
@@ -1768,6 +1849,7 @@ fn gate_long_press_agent(model: Arc<Model>, long_presses: LongPressRecords) -> A
     gate_long_press_agent_with(model, Ok(Some(2)), &bounds, &[], long_presses)
 }
 
+#[cfg(feature = "dev-surface")]
 fn gate_long_press_agent_with(
     model: Arc<Model>,
     hit: Result<Option<NodeId>, String>,
@@ -1792,6 +1874,7 @@ fn gate_long_press_agent_with(
     )
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn long_press_only_nodes_are_held_by_node_and_point_actions() {
     let long_presses = Arc::new(Mutex::new(Vec::new()));
@@ -1825,6 +1908,7 @@ fn long_press_only_nodes_are_held_by_node_and_point_actions() {
     );
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn disabled_long_press_only_nodes_are_refused() {
     let long_presses = Arc::new(Mutex::new(Vec::new()));
@@ -1846,6 +1930,7 @@ fn disabled_long_press_only_nodes_are_refused() {
     assert!(long_presses.lock().unwrap().is_empty());
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn long_press_refuses_hidden_receivers_but_accepts_decorative_children() {
     use nsh_core::{EventMask, MountItem, ViewKind, ViewProps};
@@ -1901,6 +1986,7 @@ fn long_press_refuses_hidden_receivers_but_accepts_decorative_children() {
     }
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn a_hold_through_a_touch_observer_still_reaches_the_parents_recognizer() {
     use nsh_core::{EventMask, MountItem, ViewKind};
@@ -1947,6 +2033,7 @@ fn a_hold_through_a_touch_observer_still_reaches_the_parents_recognizer() {
     );
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn a_hold_refuses_a_touch_observer_that_also_takes_presses() {
     use nsh_core::{EventMask, MountItem, ViewKind};
@@ -1989,6 +2076,7 @@ fn a_hold_refuses_a_touch_observer_that_also_takes_presses() {
     assert!(long_presses.lock().unwrap().is_empty());
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn a_hold_refuses_a_press_down_child_even_without_touch() {
     use nsh_core::{EventMask, MountItem, ViewKind};
@@ -2030,6 +2118,7 @@ fn a_hold_refuses_a_press_down_child_even_without_touch() {
     assert!(long_presses.lock().unwrap().is_empty());
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn a_hold_over_a_press_down_child_fails_when_the_parent_also_takes_presses() {
     use nsh_core::{EventMask, MountItem, ViewKind};
@@ -2078,6 +2167,7 @@ fn a_hold_over_a_press_down_child_fails_when_the_parent_also_takes_presses() {
     assert!(long_presses.lock().unwrap().is_empty());
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn a_hold_through_a_press_down_child_reaches_a_touch_observer() {
     use nsh_core::{EventMask, MountItem, ViewKind, ViewProps};
@@ -2137,6 +2227,7 @@ fn a_hold_through_a_press_down_child_reaches_a_touch_observer() {
     );
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn a_touch_observer_takes_a_hold_targeted_at_it() {
     use nsh_core::{EventMask, MountItem, ViewKind};
@@ -2186,6 +2277,7 @@ fn a_touch_observer_takes_a_hold_targeted_at_it() {
     );
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn a_targeted_hold_refuses_a_nested_input_hit() {
     use nsh_core::{InputConfig, MountItem, ViewKind};
@@ -2226,6 +2318,7 @@ fn a_targeted_hold_refuses_a_nested_input_hit() {
     assert!(long_presses.lock().unwrap().is_empty());
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn inputs_without_listeners_accept_node_and_point_long_presses() {
     use nsh_core::{EventMask, MountItem, ViewKind};
@@ -2251,6 +2344,7 @@ fn inputs_without_listeners_accept_node_and_point_long_presses() {
     );
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn long_press_at_targets_an_inline_span_under_its_text_owner_hit() {
     use nsh_core::{AttributedText, EventMask, MountItem, TextLayout, TextLink, ViewKind};
@@ -2532,6 +2626,7 @@ fn button_label_press_rejects_a_sibling_sharing_its_receiver() {
     }
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn a_hit_on_an_accessibility_hidden_child_is_a_hit_on_its_owner() {
     use nsh_core::{MountItem, ViewKind, ViewProps, geometry::Size};
@@ -2596,6 +2691,7 @@ fn a_hit_on_an_accessibility_hidden_child_is_a_hit_on_its_owner() {
 /// A press on a button whose point lands on an accessibility-hidden
 /// child (or a view inside it) that takes presses itself is refused:
 /// the child would get it.
+#[cfg(feature = "dev-surface")]
 #[test]
 fn a_press_refuses_a_hidden_child_that_takes_presses_itself() {
     use nsh_core::{EventMask, MountItem, ViewKind, ViewProps, geometry::Size};
@@ -3042,6 +3138,7 @@ fn modal_contents_ignore_logical_host_clip_but_keep_overlay_scroll_clip() {
     assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 1);
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn disabled_press_and_type_fail_before_native_hit_or_input() {
     use nsh_core::{ViewKind, geometry::Size};
@@ -3074,6 +3171,7 @@ fn disabled_press_and_type_fail_before_native_hit_or_input() {
     assert_eq!(typed.load(std::sync::atomic::Ordering::Relaxed), 0);
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn strict_actionability_reports_occlusion_offscreen_and_accepts_descendants() {
     use nsh_core::{MountItem, geometry::Size};
@@ -3148,12 +3246,13 @@ fn strict_actionability_reports_occlusion_offscreen_and_accepts_descendants() {
     assert_eq!(typed.load(std::sync::atomic::Ordering::Relaxed), 0);
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn clipping_ancestor_without_native_bounds_fails_closed() {
-    use nsh_core::{ViewKind, geometry::Size};
+    use nsh_core::geometry::Size;
 
     let agent = gate_agent(
-        gate_scene(ViewKind::View, false, true),
+        gate_scene(nsh_core::ViewKind::View, false, true),
         Ok(Some(2)),
         &[(
             2,
@@ -3172,11 +3271,12 @@ fn clipping_ancestor_without_native_bounds_fails_closed() {
     );
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn strict_actionability_preserves_a_selected_point_inside_partial_clip() {
-    use nsh_core::{ViewKind, geometry::Size};
+    use nsh_core::geometry::Size;
 
-    let model = gate_scene(ViewKind::View, false, true);
+    let model = gate_scene(nsh_core::ViewKind::View, false, true);
     let clip_bounds = Bounds::new(point(px(40.0), px(0.0)), size(px(60.0), px(100.0)));
     let target_bounds = Bounds::new(point(px(20.0), px(0.0)), size(px(60.0), px(100.0)));
     let hits = Arc::new(Mutex::new(Vec::new()));
@@ -3229,15 +3329,16 @@ fn a_view_without_native_bounds_is_not_on_screen_unless_strict() {
     }
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn strict_explicit_point_outside_the_visible_target_is_an_error() {
-    use nsh_core::{ViewKind, geometry::Size};
+    use nsh_core::geometry::Size;
 
     // The clip hides the target's left part (x 20..40).
     let clip_bounds = Bounds::new(point(px(40.0), px(0.0)), size(px(60.0), px(100.0)));
     let target_bounds = Bounds::new(point(px(20.0), px(0.0)), size(px(60.0), px(100.0)));
     let agent = gate_agent(
-        gate_scene(ViewKind::View, false, true),
+        gate_scene(nsh_core::ViewKind::View, false, true),
         Ok(Some(2)),
         &[(1, clip_bounds), (2, target_bounds)],
         Size::new(px(100.0), px(100.0)),
@@ -3361,7 +3462,14 @@ impl Native for KeybindingNative {
     fn press(&self, _: Point<Points>) {}
     fn long_press(&self, _: Point<Points>, _: Duration) {}
     fn scroll(&self, _: Point<Points>, _: Point<Points>) {}
-    fn drag(&self, _: Point<Points>, _: Point<Points>) {}
+    fn drag(
+        &self,
+        _: Point<Points>,
+        _: Point<Points>,
+        _: nsh_testing::DragOptions,
+    ) -> Result<(), String> {
+        Ok(())
+    }
     fn press_keys(&self, keys: &str) -> Result<(), String> {
         self.records.sent.lock().unwrap().push(keys.to_string());
         Ok(())
@@ -3533,6 +3641,7 @@ fn scroll_node_only_scrolls_a_view_the_screen_marks_scrollable() {
     agent.scroll_node(2, delta).unwrap();
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn drag_node_by_takes_an_explicit_origin_when_the_center_is_covered() {
     use nsh_core::{EventMask, MountItem, ViewKind};
@@ -3675,6 +3784,7 @@ fn press_at_refuses_a_hidden_view_that_takes_its_own_presses() {
     assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 0);
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn a_hold_reaches_a_long_press_only_child_inside_a_pressable_parent() {
     use nsh_core::{EventMask, MountItem, ViewKind};
@@ -3719,14 +3829,13 @@ fn a_hold_reaches_a_long_press_only_child_inside_a_pressable_parent() {
     );
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn a_swipe_default_distance_stays_inside_when_clipping_moves_the_origin() {
-    use nsh_core::ViewKind;
-
     // Clipping moves the drag origin to the visible sliver's middle: the
     // default distance must fit from that origin, not the node's own
     // center (which sits lower and would send the endpoint offscreen).
-    let model = gate_scene(ViewKind::View, false, true);
+    let model = gate_scene(nsh_core::ViewKind::View, false, true);
     let bounds = [
         (
             1,
@@ -3808,6 +3917,7 @@ fn fire_keybinding_dispatches_a_short_spelled_shared_chord_by_identity() {
     assert!(records.sent.lock().unwrap().is_empty());
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn a_swipe_without_room_to_the_edge_errors_instead_of_overshooting() {
     // An origin a half point inside the left edge cannot host a default
@@ -4325,6 +4435,7 @@ fn no_keyboard_at_the_first_look_needs_no_wait() {
 /// beside it (a sibling over it), or no field at all and a pressable
 /// overlay over the box instead.
 #[derive(Clone, Copy)]
+#[cfg(feature = "dev-surface")]
 enum CodeCover {
     OwnInput,
     /// A small visible field inside the box (a card with a field in it).
@@ -4336,6 +4447,7 @@ enum CodeCover {
 /// A code box (node 2, `code`, 60 by 100 at (20, 0)) that observes raw
 /// touches, and, when `long_press`, has a long-press recognizer too. Node 3
 /// covers it, as `cover` says.
+#[cfg(feature = "dev-surface")]
 fn code_box_scene(long_press: bool, cover: CodeCover) -> Arc<Model> {
     use nsh_core::{EventMask, InputConfig, MountItem, ViewKind, ViewProps};
 
@@ -4411,6 +4523,7 @@ fn code_box_scene(long_press: bool, cover: CodeCover) -> Arc<Model> {
     model
 }
 
+#[cfg(feature = "dev-surface")]
 fn code_box_agent(model: Arc<Model>, long_presses: LongPressRecords) -> Agent {
     code_box_agent_at(
         model,
@@ -4423,6 +4536,7 @@ fn code_box_agent(model: Arc<Model>, long_presses: LongPressRecords) -> Agent {
 /// The agent over [`code_box_scene`], its box's native frame at `origin`
 /// (a box scrolled partly off the 100 by 100 window when it is low) and
 /// node 3's where `cover` puts it.
+#[cfg(feature = "dev-surface")]
 fn code_box_agent_at(
     model: Arc<Model>,
     cover: CodeCover,
@@ -4446,6 +4560,7 @@ fn code_box_agent_at(
     )
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn a_hold_reaches_a_touch_observer_through_its_own_hidden_field() {
     // A code box whose hidden field covers it: the platform gives the hold
@@ -4467,6 +4582,7 @@ fn a_hold_reaches_a_touch_observer_through_its_own_hidden_field() {
     }
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn a_sibling_field_over_a_touch_observer_still_occludes_its_hold() {
     let long_presses = Arc::new(Mutex::new(Vec::new()));
@@ -4481,6 +4597,7 @@ fn a_sibling_field_over_a_touch_observer_still_occludes_its_hold() {
     assert!(long_presses.lock().unwrap().is_empty());
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn an_overlay_over_a_touch_observer_still_occludes_its_hold() {
     let long_presses = Arc::new(Mutex::new(Vec::new()));
@@ -4495,6 +4612,7 @@ fn an_overlay_over_a_touch_observer_still_occludes_its_hold() {
     assert!(long_presses.lock().unwrap().is_empty());
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn a_hold_within_a_node_lands_at_that_point_of_it() {
     let long_presses = Arc::new(Mutex::new(Vec::new()));
@@ -4514,6 +4632,7 @@ fn a_hold_within_a_node_lands_at_that_point_of_it() {
     );
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn a_hold_within_a_node_refuses_a_point_outside_it() {
     let long_presses = Arc::new(Mutex::new(Vec::new()));
@@ -4533,6 +4652,7 @@ fn a_hold_within_a_node_refuses_a_point_outside_it() {
     assert!(long_presses.lock().unwrap().is_empty());
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn a_hold_within_a_node_is_hit_tested_where_it_lands() {
     // The aimed point gets the same check as the centre: an overlay there
@@ -4551,6 +4671,7 @@ fn a_hold_within_a_node_is_hit_tested_where_it_lands() {
     assert!(long_presses.lock().unwrap().is_empty());
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn a_small_visible_field_inside_a_touch_observer_still_occludes_its_hold() {
     // A card that observes touches with a field in it: a hold on the field
@@ -4569,6 +4690,7 @@ fn a_small_visible_field_inside_a_touch_observer_still_occludes_its_hold() {
     assert!(long_presses.lock().unwrap().is_empty());
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn a_hold_within_a_node_refuses_a_point_scrolled_off_the_window() {
     // The box runs from y 40 to 140 in a 100-point window: its middle (y
@@ -5250,6 +5372,7 @@ fn a_sheet_under_a_dialog_is_still_occluded() {
     assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 0);
 }
 
+#[cfg(feature = "dev-surface")]
 #[test]
 fn a_hold_within_a_node_in_a_modal_ignores_its_hosts_clip() {
     use nsh_core::{EventMask, MountItem, ViewKind, ViewProps, ViewStyle};

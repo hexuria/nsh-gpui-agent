@@ -266,7 +266,7 @@ impl StrictNative for WindowsNative {
             if !item.enabled {
                 return Err(format!("`{word}` is disabled in the text menu"));
             }
-            surface.press_edit_menu_role(role)
+            surface.press_edit_menu_role(Some(role))
         })
         .unwrap_or_else(|| Err("the window is gone".to_owned()))
     }
@@ -279,6 +279,7 @@ impl StrictNative for WindowsNative {
     fn clipboard_text_is(&self, text: &str) -> Option<bool> {
         let text = text.to_owned();
         self.on_main(move |surface| surface.clipboard_text_is(&text))
+            .flatten()
     }
 
     fn input_selections(&self, ids: &[NodeId]) -> std::collections::HashMap<NodeId, (u32, u32)> {
@@ -350,6 +351,30 @@ impl Native for WindowsNative {
     fn scroll_room(&self, id: NodeId, horizontal: bool) -> Option<(Points, Points)> {
         self.native.scroll_room(id, horizontal)
     }
+    fn scroll_insets(&self, id: NodeId, horizontal: bool) -> (Points, Points) {
+        self.native.scroll_insets(id, horizontal)
+    }
+
+    fn covered(&self, id: NodeId, at: Point<Points>) -> Option<String> {
+        self.native.covered(id, at)
+    }
+
+    fn opening(&self) -> bool {
+        self.native.opening()
+    }
+
+    fn take_unanswered(&self) -> Option<String> {
+        self.native.take_unanswered()
+    }
+
+    fn try_type_text(&self, text: &str) -> Result<(), String> {
+        self.native.try_type_text(text)
+    }
+
+    fn try_key(&self, key: Key) -> Result<(), String> {
+        self.native.try_key(key)
+    }
+
     fn target_window(&self, window: NodeId) -> Result<(), String> {
         let result = self.native.target_window(window);
         if result.is_ok() {
@@ -381,8 +406,13 @@ impl Native for WindowsNative {
     fn scroll(&self, at: Point<Points>, delta: Point<Points>) {
         self.native.scroll(at, delta);
     }
-    fn drag(&self, from: Point<Points>, to: Point<Points>) {
-        self.native.drag(from, to);
+    fn drag(
+        &self,
+        from: Point<Points>,
+        to: Point<Points>,
+        options: nsh_testing::DragOptions,
+    ) -> Result<(), String> {
+        self.native.drag(from, to, options)
     }
     fn mouse(&self) -> bool {
         self.native.mouse()
@@ -459,17 +489,42 @@ impl Native for WindowsNative {
     }
     fn screenshot(&self) -> Result<Vec<u8>, String> {
         self.laid_out()?;
+        let target = *self.window.lock().unwrap_or_else(PoisonError::into_inner);
+        if target != nsh_core::ROOT_ID {
+            return self.native.window_screenshot(target);
+        }
         self.native.screenshot()
     }
     fn resize(&self, width: Points, height: Points) -> Result<(), String> {
         let target = *self.window.lock().unwrap_or_else(PoisonError::into_inner);
         if target != nsh_core::ROOT_ID {
-            let (w, h) = (width.0 as i32, height.0 as i32);
-            return self
-                .on_main(move |surface| surface.resize_window(target, w, h))
-                .unwrap_or(false)
-                .then_some(())
-                .ok_or_else(|| format!("window {target} is not mounted"));
+            let (mut w, mut h) = (width.0 as i32, height.0 as i32);
+            for _ in 0..3 {
+                let resized = self
+                    .on_main(move |surface| surface.resize_window(target, w, h))
+                    .unwrap_or(false);
+                if !resized {
+                    return Err(format!("window {target} is not mounted"));
+                }
+                let state = self.native.window_state(target)?;
+                let Some(state) = state else {
+                    return Err(format!("window {target} is not mounted"));
+                };
+                let dw = (width.0 - state.content_bounds.size.width.0).round() as i32;
+                let dh = (height.0 - state.content_bounds.size.height.0).round() as i32;
+                if dw == 0 && dh == 0 {
+                    return Ok(());
+                }
+                w += dw;
+                h += dh;
+            }
+            let state = self.native.window_state(target)?;
+            return Err(format!(
+                "window {target}'s client area is {:?} after resizing, not {}x{}",
+                state.map(|state| state.content_bounds.size),
+                width.0,
+                height.0
+            ));
         }
         self.native.resize(width, height)
     }
@@ -479,8 +534,13 @@ impl Native for WindowsNative {
     fn quit(&self) {
         self.native.quit();
     }
-    fn drag_and_hold(&self, from: Point<Points>, to: Point<Points>) -> Result<(), String> {
-        self.native.drag_and_hold(from, to)
+    fn drag_and_hold(
+        &self,
+        from: Point<Points>,
+        to: Point<Points>,
+        options: nsh_testing::DragOptions,
+    ) -> Result<(), String> {
+        self.native.drag_and_hold(from, to, options)
     }
     fn drop_files(&self, at: Point<Points>, uris: Vec<String>) -> Result<(), String> {
         self.native.drop_files(at, uris)
@@ -737,10 +797,17 @@ mod tests {
         let model = Model::default();
         assert_eq!(require_node(&model, 2), Err("node 2 is missing".into()));
         model.apply(&nsh_core::MountBatch {
-            items: vec![nsh_core::MountItem::Create {
-                id: 2,
-                kind: nsh_core::ViewKind::View,
-            }],
+            items: vec![
+                nsh_core::MountItem::Create {
+                    id: 2,
+                    kind: nsh_core::ViewKind::View,
+                },
+                nsh_core::MountItem::Insert {
+                    parent: nsh_core::ROOT_ID,
+                    child: 2,
+                    before: None,
+                },
+            ],
         });
         assert_eq!(require_node(&model, 2), Ok(()));
         model.reset();
@@ -957,7 +1024,12 @@ mod attachment_tests {
         fn scroll(&self, _: Point<Points>, _: Point<Points>) {
             unreachable!()
         }
-        fn drag(&self, _: Point<Points>, _: Point<Points>) {
+        fn drag(
+            &self,
+            _: Point<Points>,
+            _: Point<Points>,
+            _: nsh_testing::DragOptions,
+        ) -> Result<(), String> {
             unreachable!()
         }
         fn type_text(&self, _: &str) {

@@ -227,7 +227,7 @@ fn run(options: Options) -> Result<ExitCode, String> {
     if interrupted.load(Ordering::Acquire) {
         return Err("interrupted".into());
     }
-    let mut command = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
+    let mut command = Command::new("nsh");
     command
         .args([
             OsStr::new("run"),
@@ -238,7 +238,6 @@ fn run(options: Options) -> Result<ExitCode, String> {
             &options.device,
         ])
         .env("NSH_RUNTIME", runtime)
-        .env("NSH_IOS_AGENT_CLI_CHILD", "1")
         .env("SIMCTL_CHILD_GPUI_AGENT", "1")
         .env("SIMCTL_CHILD_GPUI_AGENT_ADDR", address)
         .env_remove("SIMCTL_CHILD_GPUI_AGENT_TOKEN")
@@ -273,9 +272,6 @@ fn interrupt_child(pid: u32) {
 }
 
 fn main() -> ExitCode {
-    if std::env::var_os("NSH_IOS_AGENT_CLI_CHILD").is_some() {
-        return nsh_cli::main();
-    }
     match options(std::env::args_os().skip(1)).and_then(run) {
         Ok(code) => code,
         Err(error) => {

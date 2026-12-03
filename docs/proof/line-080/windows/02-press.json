@@ -1,0 +1,13 @@
+{
+  "v": 2,
+  "id": "3",
+  "ok": true,
+  "delivery_status": "delivered_unverified",
+  "after": {
+    "exists": true,
+    "value": "",
+    "focused": false,
+    "enabled": true,
+    "changed": false
+  }
+}
