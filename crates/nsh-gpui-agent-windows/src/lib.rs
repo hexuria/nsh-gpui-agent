@@ -25,8 +25,145 @@ use nsh_core::{
 use nsh_gpui_agent::{NshAgentHost, PlatformKind, WorkerHandle};
 use nsh_platform_windows::{DevSurface, DevSurfaceRef};
 use nsh_testing::agent::{Key, Model, Native, OpenedSurface, SurfaceAttachment};
+use windows::Win32::{
+    Foundation::{HWND, POINT},
+    Graphics::Gdi::ClientToScreen,
+    System::{
+        Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
+        Ole::{SafeArrayDestroy, SafeArrayGetElement, SafeArrayGetLBound, SafeArrayGetUBound},
+    },
+    UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomationElement},
+    UI::HiDpi::GetDpiForWindow,
+};
 
 const MAIN: Duration = Duration::from_secs(10);
+
+thread_local! {
+    static UIA_STARTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether a UI Automation element's runtime id ends at this node. NSH's provider
+/// uses `UiaAppendRuntimeId` before the node id; the client may add a host prefix,
+/// so the node id is the part to compare.
+fn is_node_element(element: &IUIAutomationElement, id: NodeId) -> Result<bool, String> {
+    // SAFETY: the returned SAFEARRAY is owned here and destroyed on every path;
+    // its one-dimensional I4 elements are read with SafeArrayGetElement.
+    unsafe {
+        let array = element.GetRuntimeId().map_err(|error| {
+            format!("node {id}'s UI Automation runtime id cannot be read: {error}")
+        })?;
+        let matched = (|| -> Result<bool, String> {
+            if array.is_null() {
+                return Ok(false);
+            }
+            let lower = SafeArrayGetLBound(array, 1).map_err(|error| {
+                format!("node {id}'s runtime-id lower bound cannot be read: {error}")
+            })?;
+            let upper = SafeArrayGetUBound(array, 1).map_err(|error| {
+                format!("node {id}'s runtime-id upper bound cannot be read: {error}")
+            })?;
+            let mut last = None;
+            for index in lower..=upper {
+                let mut value = 0_i32;
+                SafeArrayGetElement(
+                    array,
+                    &index,
+                    &mut value as *mut i32 as *mut std::ffi::c_void,
+                )
+                .map_err(|error| format!("node {id}'s runtime id cannot be read: {error}"))?;
+                last = Some(value);
+            }
+            Ok(last == Some(id as i32))
+        })();
+        let _ = SafeArrayDestroy(array);
+        matched
+    }
+}
+
+/// Finds a node in the surface's UI Automation tree by its runtime id.
+fn uia_element(
+    automation: &IUIAutomation,
+    root: &IUIAutomationElement,
+    id: NodeId,
+    at: POINT,
+) -> Result<Option<IUIAutomationElement>, String> {
+    // SAFETY: the tree walker and elements are ordinary UIA client interfaces.
+    let walker = unsafe { automation.RawViewWalker() }
+        .map_err(|error| format!("UI Automation's tree walker cannot start: {error}"))?;
+    // In the app's own process the HWND root's child walk stops at the native
+    // host tree: NSH's custom fragment is not linked under it there. A point
+    // hit-test still enters that fragment, so climb from the hit element first;
+    // the ordinary walk below is the fallback when hit-testing cannot reach it.
+    // SAFETY: the hit element and parent elements are ordinary UIA client interfaces.
+    if let Ok(hit) = unsafe { automation.ElementFromPoint(at) } {
+        let mut current = Some(hit);
+        while let Some(element) = current {
+            if is_node_element(&element, id)? {
+                return Ok(Some(element));
+            }
+            current = unsafe { walker.GetParentElement(&element) }.ok();
+        }
+    }
+    let mut pending = vec![root.clone()];
+    while let Some(element) = pending.pop() {
+        if is_node_element(&element, id)? {
+            return Ok(Some(element));
+        }
+        // SAFETY: the returned siblings are owned COM references; a missing
+        // child or sibling ends that part of the walk.
+        let mut child = unsafe { walker.GetFirstChildElement(&element) }.ok();
+        while let Some(item) = child {
+            child = unsafe { walker.GetNextSiblingElement(&item) }.ok();
+            pending.push(item);
+        }
+    }
+    Ok(None)
+}
+
+/// Focuses a node through Windows UI Automation, without a press. The platform's
+/// provider gives text inputs to the text-input focus path and focus stops to
+/// the custom-view keyboard focus (`nsh-platform-windows` `access/uia.rs`).
+fn focus_with_uia(hwnd: HWND, id: NodeId, at: POINT) -> Result<(), String> {
+    UIA_STARTED.with(|started| {
+        if !started.get() {
+            // SAFETY: one initialization of this thread; an answer that it was
+            // already initialized is also a usable state.
+            let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+            started.set(true);
+        }
+    });
+    // SAFETY: COM is initialized above; the element interfaces are used only
+    // through their ordinary UIA client methods.
+    unsafe {
+        let automation: IUIAutomation =
+            CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+                .map_err(|error| format!("UI Automation cannot start: {error}"))?;
+        let root = automation
+            .ElementFromHandle(hwnd)
+            .map_err(|error| format!("the window has no UI Automation root: {error}"))?;
+        let element = uia_element(&automation, &root, id, at)?
+            .ok_or_else(|| format!("node {id} has no UI Automation element"))?;
+        if !element
+            .CurrentIsKeyboardFocusable()
+            .map_err(|error| format!("node {id}'s focusability cannot be read: {error}"))?
+            .as_bool()
+        {
+            return Err(format!("node {id} cannot receive native focus"));
+        }
+        element
+            .SetFocus()
+            .map_err(|error| format!("node {id} cannot receive native focus: {error}"))?;
+        if element
+            .CurrentHasKeyboardFocus()
+            .map_err(|error| format!("node {id}'s keyboard focus cannot be proved: {error}"))?
+            .as_bool()
+        {
+            Ok(())
+        } else {
+            Err(format!("node {id} cannot receive native focus"))
+        }
+    }
+}
 
 thread_local! {
     static AGENT_OWNER: RefCell<Weak<Attachment>> = const { RefCell::new(Weak::new()) };
@@ -219,19 +356,27 @@ impl StrictNative for WindowsNative {
 
     fn focus_node(&self, id: NodeId) -> Result<(), String> {
         require_node(&self.model, id)?;
+        let bounds = self
+            .native
+            .bounds(id)
+            .ok_or_else(|| format!("node {id} has no displayed bounds"))?;
         self.on_main(move |surface| {
-            surface.focus_text_input(id);
-            if surface.child_focused() {
-                // SAFETY: focusing the surface's own window on its thread.
-                let _ = unsafe {
-                    windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(Some(surface.hwnd()))
-                };
-            }
-            (surface.focused_text_input() == Some(id) && !surface.child_focused())
-                .then_some(())
-                .ok_or_else(|| format!("node {id} cannot receive native focus"))
+            // SAFETY: the surface's live window handle.
+            let dpi = unsafe { GetDpiForWindow(surface.hwnd()) };
+            let scale = (dpi as f32 / 96.0).max(0.01);
+            let mut origin = POINT::default();
+            // SAFETY: a point to fill; a stale window handle fails harmlessly.
+            let _ = unsafe { ClientToScreen(surface.hwnd(), &mut origin) };
+            let at = POINT {
+                x: origin.x
+                    + ((bounds.origin.x.0 + bounds.size.width.0 / 2.0) * scale).round() as i32,
+                y: origin.y
+                    + ((bounds.origin.y.0 + bounds.size.height.0 / 2.0) * scale).round() as i32,
+            };
+            (surface.hwnd().0 as usize, at)
         })
-        .unwrap_or_else(|| Err("the window is gone".to_owned()))
+        .ok_or_else(|| "the window is gone".to_owned())
+        .and_then(|(hwnd, at)| focus_with_uia(HWND(hwnd as *mut std::ffi::c_void), id, at))
     }
 
     fn text_menu(&self) -> Option<TextMenu> {
