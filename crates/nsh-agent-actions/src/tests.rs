@@ -313,6 +313,16 @@ impl Native for GateNative {
     fn screenshot(&self) -> Result<Vec<u8>, String> {
         Err("unsupported".into())
     }
+    fn window_screenshot(&self, window: NodeId) -> Result<Vec<u8>, String> {
+        if let Some(windows) = &self.windows {
+            windows
+                .actions
+                .lock()
+                .unwrap()
+                .push(("window_screenshot", window, None));
+        }
+        Ok(vec![137, 80, 78, 71])
+    }
     fn resize(&self, _: Points, _: Points) -> Result<(), String> {
         Ok(())
     }
@@ -1194,6 +1204,24 @@ fn node_actions_target_their_window_and_switch_back_to_main() {
             );
         }
     }
+}
+
+#[cfg(feature = "dev-surface")]
+#[test]
+fn a_window_screenshot_targets_the_window_its_node_is_in() {
+    let (agent, windows) = two_window_agent();
+
+    agent.native_window_screenshot(12).unwrap();
+    agent.native_window_screenshot(2).unwrap();
+
+    let actions = windows.actions.lock().unwrap();
+    assert_eq!(
+        &actions[..],
+        &[
+            ("window_screenshot", 10, None),
+            ("window_screenshot", 1, None)
+        ]
+    );
 }
 
 #[cfg(feature = "dev-surface")]
