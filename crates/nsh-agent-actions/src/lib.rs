@@ -1118,6 +1118,11 @@ impl Agent {
         self.native.screenshot()
     }
 
+    /// Captures the window node `id` is in as actual PNG bytes.
+    pub fn native_window_screenshot(&self, id: NodeId) -> Result<Vec<u8>, String> {
+        self.native.window_screenshot(self.scene.window_of(id)?)
+    }
+
     /// Whether actions require native hit-test proof before dispatch.
     pub fn requires_native_hit_test(&self) -> bool {
         self.require_hit_test
