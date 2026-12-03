@@ -489,6 +489,10 @@ impl Native for WindowsNative {
     }
     fn screenshot(&self) -> Result<Vec<u8>, String> {
         self.laid_out()?;
+        let target = *self.window.lock().unwrap_or_else(PoisonError::into_inner);
+        if target != nsh_core::ROOT_ID {
+            return self.native.window_screenshot(target);
+        }
         self.native.screenshot()
     }
     fn resize(&self, width: Points, height: Points) -> Result<(), String> {
