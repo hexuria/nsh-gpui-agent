@@ -417,6 +417,7 @@ pub(crate) fn nodes(screen: &impl ScreenData) -> Vec<SemanticNode> {
             touch: view.listens(EventKind::Touch),
             context_menu: view.listens(EventKind::ContextMenu),
             states,
+            frame: Some(view.frame()),
             native_target: if view.canvas_node() {
                 view.parent()
                     .map_or_else(SemanticTarget::default, |owner| SemanticTarget::Canvas {

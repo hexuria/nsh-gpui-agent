@@ -170,6 +170,9 @@ fn semantic_node(id: NodeId, parent: Option<NodeId>, node: &AccessibilityNode) -
         id,
         parent,
         test_id: None,
+        // The upstream accessibility surface carries no layout geometry:
+        // without a frame the layout-bounds tap cannot apply here.
+        frame: None,
         role: role.to_owned(),
         label: node
             .label

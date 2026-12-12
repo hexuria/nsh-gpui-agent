@@ -2525,6 +2525,151 @@ fn manual_clock_long_press_advances_the_remaining_hold() {
     ));
 }
 
+fn sheet_row_agent(
+    nodes: Vec<SemanticNode>,
+    hit: Result<Option<NodeId>, String>,
+    native: &[(NodeId, Bounds<Points>)],
+) -> (
+    Agent,
+    Arc<std::sync::atomic::AtomicUsize>,
+    Arc<Mutex<Vec<Point<Points>>>>,
+) {
+    let presses = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let pressed_at = Arc::new(Mutex::new(Vec::new()));
+    let agent = Agent::requiring_native_hit_test(
+        target_scene(nodes),
+        Box::new(GateNative {
+            windows: None,
+            bounds: native.iter().copied().collect(),
+            text_bounds: Default::default(),
+            hit,
+            hits: Arc::new(Mutex::new(Vec::new())),
+            presses: presses.clone(),
+            pressed_at: pressed_at.clone(),
+            long_presses: Arc::new(Mutex::new(Vec::new())),
+            typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            viewport: size(px(100.0), px(100.0)),
+        }),
+    );
+    (agent, presses, pressed_at)
+}
+
+fn sheet_row_nodes(row_frame: Option<Bounds<Points>>) -> Vec<SemanticNode> {
+    let mut row = semantic_node(3, Some(2), true, SemanticTarget::View);
+    row.frame = row_frame;
+    vec![
+        semantic_node(1, None, false, SemanticTarget::View),
+        semantic_node(2, Some(1), false, SemanticTarget::View),
+        row,
+    ]
+}
+
+#[test]
+fn unrealized_row_press_taps_by_its_layout_bounds() {
+    // Android virtualizes a sheet list's rows: a row in layout without a
+    // native view is tapped at its layout bounds, the host's hit landing
+    // inside the nearest realized ancestor.
+    let frame = Bounds::new(point(px(10.0), px(40.0)), size(px(80.0), px(20.0)));
+    let (agent, presses, pressed_at) = sheet_row_agent(
+        sheet_row_nodes(Some(frame)),
+        Ok(Some(2)),
+        &[
+            (1, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+            (2, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+        ],
+    );
+
+    agent.press_node(3).unwrap();
+
+    assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 1);
+    assert_eq!(*pressed_at.lock().unwrap(), vec![frame.center()]);
+}
+
+#[test]
+fn unrealized_row_press_is_refused_when_something_covers_it() {
+    let frame = Bounds::new(point(px(10.0), px(40.0)), size(px(80.0), px(20.0)));
+    let (agent, presses, _) = sheet_row_agent(
+        sheet_row_nodes(Some(frame)),
+        Ok(Some(9)),
+        &[
+            (1, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+            (2, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+        ],
+    );
+
+    let error = agent.press_node(3).unwrap_err();
+
+    assert!(
+        error.starts_with("occluded_by:"),
+        "the cover is named: {error}"
+    );
+    assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 0);
+}
+
+#[test]
+fn unrealized_row_press_outside_the_window_is_refused() {
+    let frame = Bounds::new(point(px(10.0), px(200.0)), size(px(80.0), px(20.0)));
+    let (agent, presses, _) = sheet_row_agent(
+        sheet_row_nodes(Some(frame)),
+        Ok(Some(2)),
+        &[
+            (1, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+            (2, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+        ],
+    );
+
+    let error = agent.press_node(3).unwrap_err();
+
+    assert!(
+        error.contains("offscreen"),
+        "the refusal says offscreen: {error}"
+    );
+    assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 0);
+}
+
+#[test]
+fn unrealized_row_press_without_layout_bounds_keeps_the_refusal() {
+    let (agent, presses, _) = sheet_row_agent(
+        sheet_row_nodes(None),
+        Ok(Some(2)),
+        &[
+            (1, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+            (2, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+        ],
+    );
+
+    let error = agent.press_node(3).unwrap_err();
+
+    assert!(
+        error.contains("no native view"),
+        "the refusal is the native-view one: {error}"
+    );
+    assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 0);
+}
+
+#[test]
+fn unrealized_row_press_taps_the_visible_part_of_a_clipped_row() {
+    // A row half out of the window is tapped in the part that shows.
+    let frame = Bounds::new(point(px(10.0), px(90.0)), size(px(80.0), px(20.0)));
+    let (agent, presses, pressed_at) = sheet_row_agent(
+        sheet_row_nodes(Some(frame)),
+        Ok(Some(2)),
+        &[
+            (1, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+            (2, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+        ],
+    );
+
+    agent.press_node(3).unwrap();
+
+    assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 1);
+    let at = pressed_at.lock().unwrap()[0];
+    assert!(
+        at.y.0 >= 90.0 && at.y.0 < 100.0,
+        "the tap lands in the visible strip: {at:?}"
+    );
+}
+
 fn semantic_node(
     id: NodeId,
     parent: Option<NodeId>,

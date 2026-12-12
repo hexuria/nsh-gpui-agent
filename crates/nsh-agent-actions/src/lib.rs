@@ -146,6 +146,12 @@ pub struct SemanticNode {
     pub context_menu: bool,
     /// The node's accessibility states.
     pub states: Vec<String>,
+    /// Where layout placed the view, in window points, whether or not a
+    /// native view realizes it. Android virtualizes the rows of a sheet's
+    /// list: a row in layout but not yet realized is tappable by these
+    /// bounds through the host's input injection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame: Option<Bounds<Points>>,
     /// The native view or precise native region represented by this node.
     #[serde(default)]
     pub native_target: SemanticTarget,
@@ -1363,11 +1369,33 @@ impl Agent {
 
     fn target_geometry(&self, node: &SemanticNode) -> Option<TargetGeometry> {
         match &node.native_target {
-            SemanticTarget::View => Some(TargetGeometry {
-                owner: node.id,
-                bounds: self.native.bounds(node.id)?,
-                synthetic: false,
-            }),
+            SemanticTarget::View => {
+                if let Some(bounds) = self.native.bounds(node.id) {
+                    return Some(TargetGeometry {
+                        owner: node.id,
+                        bounds,
+                        synthetic: false,
+                    });
+                }
+                // A view in layout without a native realization (Android
+                // virtualizes a sheet list's rows): tap by the layout
+                // bounds, owned by the nearest ancestor a native view
+                // realizes — the host's hit at the row lands inside it.
+                let frame = node.frame?;
+                let nodes = self.scene.semantic_tree().ok()?;
+                let mut owner = node.parent;
+                while let Some(id) = owner {
+                    if self.native.bounds(id).is_some() {
+                        return Some(TargetGeometry {
+                            owner: id,
+                            bounds: frame,
+                            synthetic: true,
+                        });
+                    }
+                    owner = nodes.iter().find(|n| n.id == id).and_then(|n| n.parent);
+                }
+                None
+            }
             SemanticTarget::Canvas { owner, bounds } => {
                 let owner_bounds = self.native.bounds(*owner)?;
                 Some(TargetGeometry {
@@ -1403,7 +1431,25 @@ impl Agent {
     ) -> Result<Point<Points>, String> {
         self.target_node_window(node.id)?;
         match &node.native_target {
-            SemanticTarget::View => self.scroll_into_view(node.id, selector),
+            SemanticTarget::View if self.native.bounds(node.id).is_some() => {
+                self.scroll_into_view(node.id, selector)
+            }
+            SemanticTarget::View => {
+                // No native view realizes the node (Android virtualizes a
+                // sheet list's rows): the tap goes by the layout bounds,
+                // which must already be inside the window — there is no
+                // native view to scroll into view by.
+                let frame = node.frame.ok_or_else(|| {
+                    format!(
+                        "`{selector}` is offscreen (it has no native view); {}",
+                        self.on_screen()
+                    )
+                })?;
+                let window = Bounds::new(Point::default(), self.native.viewport());
+                let visible = intersection(window, frame)
+                    .ok_or_else(|| format!("`{selector}` is offscreen"))?;
+                Ok(visible.center())
+            }
             SemanticTarget::Canvas { owner, bounds } => {
                 self.scroll_point_into_view(*owner, selector, Some(bounds.center()))?;
                 self.target_geometry(node)
@@ -3381,6 +3427,16 @@ impl Agent {
                         // (a link span, a canvas) is the receiver under its
                         // owner view's hit, and decorative views (no press
                         // receiver of their own) under the target still count.
+                        ActionProof::Primary(_)
+                            if matches!(target.native_target, SemanticTarget::View)
+                                && geometry.synthetic =>
+                        {
+                            // The target has no native view (a sheet row in
+                            // layout only): no hit can name it. The owner's
+                            // native view or anything inside it answering at
+                            // the row's point proves nothing covers the row.
+                            is_descendant_or_same(hit, geometry.owner, &parents)
+                        }
                         ActionProof::Primary(expected) => {
                             match self.press_receiver(
                                 &nodes,
