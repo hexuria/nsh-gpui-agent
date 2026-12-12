@@ -40,6 +40,7 @@ fn Windows() -> impl IntoElement {
     let secondary = signal(0usize);
     view()
         .size_full()
+        .bg(nsh_core::element::AdaptiveColor::rgb(0xff0000, 0xff0000))
         .child(
             view()
                 .test_id("main-action")
@@ -149,6 +150,7 @@ fn Windows() -> impl IntoElement {
                 .content(move || {
                     view()
                         .size_full()
+                        .bg(nsh_core::element::AdaptiveColor::rgb(0x0000ff, 0x0000ff))
                         .child(
                             view()
                                 .test_id("secondary-action")
@@ -227,6 +229,57 @@ fn second_window_hit_test(model: &Model, native: &mut Option<Box<dyn StrictNativ
         assert!(native.target_window(NodeId::MAX).is_err());
     });
     println!("native_agent: second_window_hit_test");
+}
+
+fn color_fraction(image: &gpui_agent::RgbaImage, red: bool) -> f64 {
+    let mut matching = 0usize;
+    let mut total = 0usize;
+    for pixel in image.pixels.as_chunks::<4>().0 {
+        total += 1;
+        let is_match = if red {
+            pixel[0] > 180 && pixel[1] < 120 && pixel[2] < 120
+        } else {
+            pixel[2] > 180 && pixel[0] < 120 && pixel[1] < 160
+        };
+        if is_match {
+            matching += 1;
+        }
+    }
+    matching as f64 / total.max(1) as f64
+}
+
+fn second_window_screenshot(model: &Arc<Model>, surface_key: u64) {
+    let main_control = node(model, "main-action");
+    let secondary_control = node(model, "secondary-action");
+    let strict_model = model.clone();
+    let alive = Arc::new(AtomicBool::new(true));
+    let (main_png, secondary_png) = worker(move || {
+        let native = Box::new(MacStrictNative::new(surface_key, alive)) as Box<dyn StrictNative>;
+        let agent = StrictAgent::requiring_native_hit_test(strict_model, native);
+        (
+            agent.native_window_screenshot(main_control).unwrap(),
+            agent.native_window_screenshot(secondary_control).unwrap(),
+        )
+    });
+    let main = gpui_agent::decode_png_rgba(&main_png).unwrap();
+    let secondary = gpui_agent::decode_png_rgba(&secondary_png).unwrap();
+    let main_red = color_fraction(&main, true);
+    let main_blue = color_fraction(&main, false);
+    let secondary_red = color_fraction(&secondary, true);
+    let secondary_blue = color_fraction(&secondary, false);
+    assert!(
+        main_red > main_blue + 0.3,
+        "the main-window capture is not the red main window: red {main_red}, blue {main_blue}"
+    );
+    assert!(
+        secondary_blue > secondary_red + 0.3,
+        "the second-window capture is not the blue second window: red {secondary_red}, blue {secondary_blue}"
+    );
+    assert!(
+        secondary_blue > main_blue + 0.3,
+        "the second-window capture did not change windows: main blue {main_blue}, second blue {secondary_blue}"
+    );
+    println!("native_agent: second_window_screenshot");
 }
 
 fn lifted_pad_hit_at(model: &Model, native: &mut Option<Box<dyn StrictNative>>) {
@@ -849,6 +902,7 @@ pub(super) fn run() {
             .any(|node| node.test_id.as_deref() == Some("lifted-field"))
     });
     second_window_hit_test(&model, &mut native);
+    second_window_screenshot(&model, key);
     lifted_pad_hit_at(&model, &mut native);
     foreign_native_view_has_no_node(&mut native, &main);
     let agent =
