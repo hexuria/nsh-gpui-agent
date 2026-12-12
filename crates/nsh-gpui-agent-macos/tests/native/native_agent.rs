@@ -248,21 +248,53 @@ fn color_fraction(image: &gpui_agent::RgbaImage, red: bool) -> f64 {
     matching as f64 / total.max(1) as f64
 }
 
-fn second_window_screenshot(model: &Arc<Model>, surface_key: u64) {
+fn pixel_at(image: &gpui_agent::RgbaImage, x: u32, y: u32) -> [u8; 4] {
+    let index = ((y * image.width + x) * 4) as usize;
+    image.pixels[index..index + 4].try_into().unwrap()
+}
+
+fn capture_color(agent: &StrictAgent, target: NodeId, red: bool, minimum: f64) -> Vec<u8> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut fraction;
+    loop {
+        let png = agent.native_window_screenshot(target).unwrap();
+        fraction = color_fraction(&gpui_agent::decode_png_rgba(&png).unwrap(), red);
+        if fraction >= minimum {
+            return png;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the window never painted its fill: fraction {fraction}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn second_window_screenshot(model: &Arc<Model>, surface_key: u64, mtm: MainThreadMarker) {
     let main_control = node(model, "main-action");
     let secondary_control = node(model, "secondary-action");
+    let secondary_window = secondary_window(mtm);
+    let secondary_content = secondary_window.contentView().expect("secondary content");
+    let scale = secondary_window.backingScaleFactor();
+    let expected_width = (secondary_content.frame().size.width * scale).round() as u32;
+    let expected_height = (secondary_content.frame().size.height * scale).round() as u32;
     let strict_model = model.clone();
     let alive = Arc::new(AtomicBool::new(true));
     let (main_png, secondary_png) = worker(move || {
         let native = Box::new(MacStrictNative::new(surface_key, alive)) as Box<dyn StrictNative>;
         let agent = StrictAgent::requiring_native_hit_test(strict_model, native);
         (
-            agent.native_window_screenshot(main_control).unwrap(),
-            agent.native_window_screenshot(secondary_control).unwrap(),
+            capture_color(&agent, main_control, true, 0.3),
+            capture_color(&agent, secondary_control, false, 0.5),
         )
     });
     let main = gpui_agent::decode_png_rgba(&main_png).unwrap();
     let secondary = gpui_agent::decode_png_rgba(&secondary_png).unwrap();
+    assert_eq!(
+        (secondary.width, secondary.height),
+        (expected_width, expected_height),
+        "the capture is not the whole second-window content at its backing scale"
+    );
     let main_red = color_fraction(&main, true);
     let main_blue = color_fraction(&main, false);
     let secondary_red = color_fraction(&secondary, true);
@@ -278,6 +310,18 @@ fn second_window_screenshot(model: &Arc<Model>, surface_key: u64) {
     assert!(
         secondary_blue > main_blue + 0.3,
         "the second-window capture did not change windows: main blue {main_blue}, second blue {secondary_blue}"
+    );
+    // PNG RGBA means red is the first byte and blue the third; a BGRA decode
+    // swaps these dominant channels and fails here.
+    let main_pixel = pixel_at(&main, 10, 10);
+    let secondary_pixel = pixel_at(&secondary, 10, 10);
+    assert!(
+        main_pixel[0] > 180 && main_pixel[1] < 120 && main_pixel[2] < 120,
+        "the decoded main-window pixel is not RGBA red: {main_pixel:?}"
+    );
+    assert!(
+        secondary_pixel[2] > 180 && secondary_pixel[0] < 120 && secondary_pixel[1] < 160,
+        "the decoded second-window pixel is not RGBA blue: {secondary_pixel:?}"
     );
     println!("native_agent: second_window_screenshot");
 }
@@ -902,7 +946,7 @@ pub(super) fn run() {
             .any(|node| node.test_id.as_deref() == Some("lifted-field"))
     });
     second_window_hit_test(&model, &mut native);
-    second_window_screenshot(&model, key);
+    second_window_screenshot(&model, key, mtm);
     lifted_pad_hit_at(&model, &mut native);
     foreign_native_view_has_no_node(&mut native, &main);
     let agent =
