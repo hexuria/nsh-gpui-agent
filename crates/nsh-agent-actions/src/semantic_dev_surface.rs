@@ -4,6 +4,7 @@
 use crate::screen_data::{ScreenData, ViewData};
 use nsh_core::{
     AccessibilityRole, EventKind, NodeId, ROOT_ID as ROOT, ViewKind, desktop::MenuRole,
+    geometry::Bounds,
 };
 use nsh_testing::agent::{Model, RemoteScene};
 
@@ -300,6 +301,32 @@ impl HiddenOwners {
     }
 }
 
+/// `id`'s frame in window points. Mounted frames are parent-relative;
+/// a modal's frame starts at the window origin rather than inside its
+/// logical parent.
+fn window_frame(
+    screen: &impl ScreenData,
+    id: NodeId,
+) -> Option<Bounds<nsh_core::geometry::Points>> {
+    let view = screen.mounted(id)?;
+    let mut frame = view.frame();
+    if view.kind() == Some(ViewKind::Modal) {
+        return Some(frame);
+    }
+    let mut parent = view.parent();
+    while let Some(id) = parent {
+        let Some(parent_view) = screen.mounted(id) else {
+            break;
+        };
+        frame = Bounds::new(frame.origin + parent_view.frame().origin, frame.size);
+        if parent_view.kind() == Some(ViewKind::Modal) {
+            break;
+        }
+        parent = parent_view.parent();
+    }
+    Some(frame)
+}
+
 pub(crate) fn nodes(screen: &impl ScreenData) -> Vec<SemanticNode> {
     let mut nodes: Vec<SemanticNode> = Vec::new();
     // Where each node is in `nodes`, for the hidden views under it.
@@ -417,7 +444,7 @@ pub(crate) fn nodes(screen: &impl ScreenData) -> Vec<SemanticNode> {
             touch: view.listens(EventKind::Touch),
             context_menu: view.listens(EventKind::ContextMenu),
             states,
-            frame: Some(view.frame()),
+            frame: window_frame(screen, id),
             native_target: if view.canvas_node() {
                 view.parent()
                     .map_or_else(SemanticTarget::default, |owner| SemanticTarget::Canvas {
@@ -566,6 +593,42 @@ mod tests {
         MountItem::ViewProps {
             id,
             props: Box::new(props),
+        }
+    }
+
+    #[test]
+    fn semantic_frames_are_window_points_through_two_nested_offsets() {
+        let frame = |x, y, width, height| {
+            Bounds::new(
+                Point::new(Points(x), Points(y)),
+                Size::new(Points(width), Points(height)),
+            )
+        };
+        let mut screen = Screen::default();
+        screen.apply(&batch(vec![
+            create(2, ViewKind::View),
+            insert(1, 2),
+            MountItem::Frame {
+                id: 2,
+                frame: frame(10.0, 20.0, 90.0, 90.0),
+            },
+            create(3, ViewKind::View),
+            insert(2, 3),
+            MountItem::Frame {
+                id: 3,
+                frame: frame(30.0, 5.0, 60.0, 60.0),
+            },
+            create(4, ViewKind::View),
+            insert(3, 4),
+            MountItem::Frame {
+                id: 4,
+                frame: frame(7.0, 11.0, 20.0, 10.0),
+            },
+        ]));
+
+        for tree in [nodes(&screen), nodes(&screen.snapshot())] {
+            let row = tree.iter().find(|node| node.id == 4).unwrap();
+            assert_eq!(row.frame, Some(frame(47.0, 36.0, 20.0, 10.0)));
         }
     }
 

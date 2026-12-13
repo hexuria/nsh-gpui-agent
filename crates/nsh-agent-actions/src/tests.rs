@@ -2525,15 +2525,17 @@ fn manual_clock_long_press_advances_the_remaining_hold() {
     ));
 }
 
+type SheetRowProbe = (
+    Agent,
+    Arc<std::sync::atomic::AtomicUsize>,
+    Arc<Mutex<Vec<Point<Points>>>>,
+);
+
 fn sheet_row_agent(
     nodes: Vec<SemanticNode>,
     hit: Result<Option<NodeId>, String>,
     native: &[(NodeId, Bounds<Points>)],
-) -> (
-    Agent,
-    Arc<std::sync::atomic::AtomicUsize>,
-    Arc<Mutex<Vec<Point<Points>>>>,
-) {
+) -> SheetRowProbe {
     let presses = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let pressed_at = Arc::new(Mutex::new(Vec::new()));
     let agent = Agent::requiring_native_hit_test(
@@ -2604,6 +2606,48 @@ fn unrealized_row_press_is_refused_when_something_covers_it() {
         "the cover is named: {error}"
     );
     assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 0);
+}
+
+#[test]
+fn unrealized_row_press_is_refused_when_a_sibling_inside_the_owner_covers_it() {
+    let frame = Bounds::new(point(px(10.0), px(40.0)), size(px(80.0), px(20.0)));
+    let mut nodes = sheet_row_nodes(Some(frame));
+    nodes.push(semantic_node(4, Some(2), true, SemanticTarget::View));
+    let (agent, presses, _) = sheet_row_agent(
+        nodes,
+        Ok(Some(4)),
+        &[
+            (1, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+            (2, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+        ],
+    );
+
+    let error = agent.press_node(3).unwrap_err();
+
+    assert!(
+        error.starts_with("occluded_by: 4"),
+        "the in-owner cover is named: {error}"
+    );
+    assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 0);
+}
+
+#[test]
+fn unrealized_row_press_accepts_a_hit_in_the_rows_own_subtree() {
+    let frame = Bounds::new(point(px(10.0), px(40.0)), size(px(80.0), px(20.0)));
+    let mut nodes = sheet_row_nodes(Some(frame));
+    nodes.push(semantic_node(4, Some(3), false, SemanticTarget::View));
+    let (agent, presses, _) = sheet_row_agent(
+        nodes,
+        Ok(Some(4)),
+        &[
+            (1, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+            (2, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+        ],
+    );
+
+    agent.press_node(3).unwrap();
+
+    assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 1);
 }
 
 #[test]

@@ -3433,9 +3433,11 @@ impl Agent {
                         {
                             // The target has no native view (a sheet row in
                             // layout only): no hit can name it. The owner's
-                            // native view or anything inside it answering at
-                            // the row's point proves nothing covers the row.
-                            is_descendant_or_same(hit, geometry.owner, &parents)
+                            // own native view answering at the row's point
+                            // proves nothing covers the row; a hit in the
+                            // row's own subtree is the row. A sibling inside
+                            // the owner covers it and is refused.
+                            hit == geometry.owner || is_descendant_or_same(hit, target.id, &parents)
                         }
                         ActionProof::Primary(expected) => {
                             match self.press_receiver(
