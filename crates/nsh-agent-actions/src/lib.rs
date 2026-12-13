@@ -15,7 +15,7 @@ use nsh_core::{
     NodeId,
     geometry::{Bounds, Point, Points, Size, point},
 };
-use nsh_dev::protocol::PickTarget;
+use nsh_dev::protocol::{PickTarget, ViewLayout};
 use nsh_testing::{
     DragOptions, Pick,
     agent::{Key, LANDING, Native, Scene},
@@ -319,6 +319,14 @@ struct TargetGeometry {
     owner: NodeId,
     bounds: Bounds<Points>,
     synthetic: bool,
+}
+
+/// The bounds a [`ViewLayout`] answer carries, in root points.
+pub(crate) fn view_layout_bounds(layout: &ViewLayout) -> Bounds<Points> {
+    Bounds::new(
+        point(Points(layout.x), Points(layout.y)),
+        Size::new(Points(layout.width), Points(layout.height)),
+    )
 }
 
 /// What a targeted input had selected before a copy or cut, when the platform
@@ -1385,10 +1393,26 @@ impl Agent {
                 let nodes = self.scene.semantic_tree().ok()?;
                 let mut owner = node.parent;
                 while let Some(id) = owner {
-                    if self.native.bounds(id).is_some() {
+                    if let Some(owner_native) = self.native.bounds(id) {
+                        // Layout is in the root's logical points. A native
+                        // modal window can place that root away from the
+                        // input window's origin (Android starts a non-
+                        // translucent modal below the status bar). The
+                        // nearest realized ancestor carries the same
+                        // displacement, so it translates the row's layout
+                        // bounds into input coordinates without baking in
+                        // any platform constant.
+                        let owner_frame = nodes.iter().find(|n| n.id == id).and_then(|n| n.frame);
+                        let at = owner_frame.map_or(frame.origin, |owner_frame| {
+                            frame.origin
+                                + point(
+                                    Points(owner_native.origin.x.0 - owner_frame.origin.x.0),
+                                    Points(owner_native.origin.y.0 - owner_frame.origin.y.0),
+                                )
+                        });
                         return Some(TargetGeometry {
                             owner: id,
-                            bounds: frame,
+                            bounds: Bounds::new(at, frame.size),
                             synthetic: true,
                         });
                     }
@@ -1439,14 +1463,18 @@ impl Agent {
                 // sheet list's rows): the tap goes by the layout bounds,
                 // which must already be inside the window — there is no
                 // native view to scroll into view by.
-                let frame = node.frame.ok_or_else(|| {
+                let no_native = || {
                     format!(
                         "`{selector}` is offscreen (it has no native view); {}",
                         self.on_screen()
                     )
-                })?;
+                };
+                if node.frame.is_none() {
+                    return Err(no_native());
+                }
+                let geometry = self.target_geometry(node).ok_or_else(no_native)?;
                 let window = Bounds::new(Point::default(), self.native.viewport());
-                let visible = intersection(window, frame)
+                let visible = intersection(window, geometry.bounds)
                     .ok_or_else(|| format!("`{selector}` is offscreen"))?;
                 Ok(visible.center())
             }
@@ -3683,6 +3711,20 @@ impl Agent {
             let at = local.map_or(bounds.center(), |p| bounds.origin + p);
             let viewport = self.native.viewport();
             let window = Bounds::new(Point::new(Points(0.0), Points(0.0)), viewport);
+            // Strict mode proves the point by a native hit-test before any
+            // input goes out. A target already visible inside every scroll
+            // view around it therefore does not take a corrective gesture
+            // merely because it is near an edge: on a transient sheet that
+            // gesture can drag the sheet or unrealize the row before the
+            // press it was meant to prepare.
+            let inside_scrollers = scrollers.iter().all(|&(scroller, _)| {
+                self.native
+                    .bounds(scroller)
+                    .is_some_and(|bounds| bounds.contains(&at))
+            });
+            if self.require_hit_test && window.contains(&at) && inside_scrollers {
+                return Ok((at, before.is_some()));
+            }
             if let Some(b) = before
                 && (b.x.0 - at.x.0).abs() < 1.0
                 && (b.y.0 - at.y.0).abs() < 1.0

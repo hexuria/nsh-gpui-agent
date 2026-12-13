@@ -11,10 +11,10 @@
 use std::collections::HashMap;
 
 use nsh_core::{Checked, NodeId};
-use nsh_dev::protocol::{AccessibilityNode, PickTarget};
+use nsh_dev::protocol::{AccessibilityNode, PickTarget, ViewLayout};
 use nsh_testing::{Pick, agent::Scene};
 
-use crate::{SemanticNode, SemanticTarget};
+use crate::{SemanticNode, SemanticTarget, view_layout_bounds};
 
 struct Entry<'a> {
     node: &'a AccessibilityNode,
@@ -59,7 +59,7 @@ pub(super) fn upstream_semantic_tree(scene: &impl Scene) -> Result<Vec<SemanticN
         if layout.as_ref().is_some_and(|layout| layout.hidden) {
             continue;
         }
-        out.push(semantic_node(id, parent, entry.node));
+        out.push(semantic_node(id, parent, entry.node, layout.as_ref()));
     }
     Ok(out)
 }
@@ -144,7 +144,12 @@ fn resolve(
     })
 }
 
-fn semantic_node(id: NodeId, parent: Option<NodeId>, node: &AccessibilityNode) -> SemanticNode {
+fn semantic_node(
+    id: NodeId,
+    parent: Option<NodeId>,
+    node: &AccessibilityNode,
+    layout: Option<&ViewLayout>,
+) -> SemanticNode {
     let role = node.role.as_deref().unwrap_or("generic");
     let mut states = Vec::new();
     if node.disabled {
@@ -170,9 +175,7 @@ fn semantic_node(id: NodeId, parent: Option<NodeId>, node: &AccessibilityNode) -
         id,
         parent,
         test_id: None,
-        // The upstream accessibility surface carries no layout geometry:
-        // without a frame the layout-bounds tap cannot apply here.
-        frame: None,
+        frame: layout.map(view_layout_bounds),
         role: role.to_owned(),
         label: node
             .label
@@ -224,7 +227,16 @@ fn checked(value: Option<&str>) -> Option<Checked> {
 
 #[cfg(test)]
 mod tests {
+    use nsh_core::geometry::{Bounds, Point, Points, Size};
+
     use super::*;
+
+    fn layout_frame(x: f32) -> Option<Bounds<Points>> {
+        Some(Bounds::new(
+            Point::new(Points(x), Points(0.0)),
+            Size::new(Points(20.0), Points(20.0)),
+        ))
+    }
 
     fn node(
         role: Option<&str>,
@@ -265,7 +277,7 @@ mod tests {
         a11y.expanded = Some(false);
         a11y.busy = true;
         a11y.selected = true;
-        let semantic = semantic_node(42, Some(1), &a11y);
+        let semantic = semantic_node(42, Some(1), &a11y, None);
         assert_eq!(semantic.id, 42);
         assert_eq!(semantic.parent, Some(1));
         assert_eq!(semantic.role, "checkbox");
@@ -331,6 +343,7 @@ mod tests {
                     label: Some("Save".into()),
                     enabled: true,
                     pressable: true,
+                    frame: layout_frame(7.0),
                     ..SemanticNode::default()
                 }],
             },
@@ -364,6 +377,7 @@ mod tests {
                         "busy".into(),
                         "collapsed".into(),
                     ],
+                    frame: layout_frame(9.0),
                     ..SemanticNode::default()
                 }],
             },

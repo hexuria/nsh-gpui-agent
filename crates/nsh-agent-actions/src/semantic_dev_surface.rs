@@ -6,13 +6,16 @@ use nsh_core::{
     AccessibilityRole, EventKind, NodeId, ROOT_ID as ROOT, ViewKind, desktop::MenuRole,
     geometry::Bounds,
 };
-use nsh_testing::agent::{Model, RemoteScene};
+use nsh_testing::{
+    LayoutNode, Screen,
+    agent::{Model, RemoteScene, Scene},
+};
 
-use crate::{SemanticKeybinding, SemanticNode, SemanticScene, SemanticTarget};
+use crate::{SemanticKeybinding, SemanticNode, SemanticScene, SemanticTarget, view_layout_bounds};
 
 impl SemanticScene for Model {
     fn semantic_tree(&self) -> Result<Vec<SemanticNode>, String> {
-        Ok(self.screen(|screen| nodes(&screen.snapshot())))
+        Ok(self.screen(nodes_live))
     }
 
     fn keybindings(&self) -> Result<Vec<SemanticKeybinding>, String> {
@@ -58,7 +61,13 @@ fn native_hold_receiver(screen: &impl ScreenData, id: NodeId) -> Option<NodeId> 
 
 impl SemanticScene for RemoteScene {
     fn semantic_tree(&self) -> Result<Vec<SemanticNode>, String> {
-        Ok(nodes(&self.screen_snapshot()?))
+        let mut nodes = nodes(&self.screen_snapshot()?);
+        for node in &mut nodes {
+            if let Some(layout) = self.layout(&format!("view:{}", node.id))? {
+                node.frame = Some(view_layout_bounds(&layout));
+            }
+        }
+        Ok(nodes)
     }
 
     fn keybindings(&self) -> Result<Vec<SemanticKeybinding>, String> {
@@ -327,7 +336,23 @@ fn window_frame(
     Some(frame)
 }
 
+fn nodes_live(screen: &Screen) -> Vec<SemanticNode> {
+    let frames: std::collections::HashMap<NodeId, Bounds<nsh_core::geometry::Points>> = screen
+        .layout_nodes()
+        .into_iter()
+        .map(|node: LayoutNode| (node.id, node.bounds))
+        .collect();
+    nodes_with_frames(screen, Some(&frames))
+}
+
 pub(crate) fn nodes(screen: &impl ScreenData) -> Vec<SemanticNode> {
+    nodes_with_frames(screen, None)
+}
+
+fn nodes_with_frames(
+    screen: &impl ScreenData,
+    frames: Option<&std::collections::HashMap<NodeId, Bounds<nsh_core::geometry::Points>>>,
+) -> Vec<SemanticNode> {
     let mut nodes: Vec<SemanticNode> = Vec::new();
     // Where each node is in `nodes`, for the hidden views under it.
     let mut at = std::collections::HashMap::new();
@@ -444,7 +469,9 @@ pub(crate) fn nodes(screen: &impl ScreenData) -> Vec<SemanticNode> {
             touch: view.listens(EventKind::Touch),
             context_menu: view.listens(EventKind::ContextMenu),
             states,
-            frame: window_frame(screen, id),
+            frame: frames
+                .and_then(|frames| frames.get(&id).copied())
+                .or_else(|| window_frame(screen, id)),
             native_target: if view.canvas_node() {
                 view.parent()
                     .map_or_else(SemanticTarget::default, |owner| SemanticTarget::Canvas {
@@ -626,10 +653,52 @@ mod tests {
             },
         ]));
 
-        for tree in [nodes(&screen), nodes(&screen.snapshot())] {
+        for tree in [nodes_live(&screen), nodes(&screen.snapshot())] {
             let row = tree.iter().find(|node| node.id == 4).unwrap();
             assert_eq!(row.frame, Some(frame(47.0, 36.0, 20.0, 10.0)));
         }
+    }
+
+    #[test]
+    fn live_semantic_frames_follow_scroll_offsets() {
+        let frame = |x, y, width, height| {
+            Bounds::new(
+                Point::new(Points(x), Points(y)),
+                Size::new(Points(width), Points(height)),
+            )
+        };
+        let mut screen = Screen::default();
+        screen.apply(&batch(vec![
+            create(2, ViewKind::Scroll),
+            insert(1, 2),
+            MountItem::Frame {
+                id: 2,
+                frame: frame(10.0, 20.0, 90.0, 90.0),
+            },
+            create(3, ViewKind::View),
+            insert(2, 3),
+            MountItem::Frame {
+                id: 3,
+                frame: frame(30.0, 5.0, 60.0, 60.0),
+            },
+            create(4, ViewKind::View),
+            insert(3, 4),
+            MountItem::Frame {
+                id: 4,
+                frame: frame(7.0, 11.0, 20.0, 10.0),
+            },
+            MountItem::ScrollBy {
+                id: 2,
+                dx: Points::ZERO,
+                dy: Points(15.0),
+            },
+        ]));
+
+        let row = nodes_live(&screen)
+            .into_iter()
+            .find(|node| node.id == 4)
+            .unwrap();
+        assert_eq!(row.frame, Some(frame(47.0, 21.0, 20.0, 10.0)));
     }
 
     #[test]
@@ -664,23 +733,47 @@ mod tests {
                 count: 0,
             },
         ]));
-        let expected = nodes(&screen);
+        let expected = nodes_live(&screen);
+        let layouts: std::collections::HashMap<String, serde_json::Value> = screen
+            .layout_nodes()
+            .into_iter()
+            .map(|node| {
+                (
+                    format!("view:{}", node.id),
+                    serde_json::json!({
+                        "x": node.bounds.origin.x.0,
+                        "y": node.bounds.origin.y.0,
+                        "width": node.bounds.size.width.0,
+                        "height": node.bounds.size.height.0,
+                        "hidden": node.hidden,
+                        "clipped": false,
+                    }),
+                )
+            })
+            .collect();
         let snapshot = screen.snapshot();
         let wire = serde_json::to_value(snapshot).unwrap();
-        let remote = RemoteScene::new(move |step| {
-            assert_eq!(
-                step,
-                nsh_dev::protocol::TestStep::Scene {
-                    query: nsh_dev::protocol::SceneQuery::ScreenSnapshot
-                }
-            );
-            Ok(wire.clone())
+        let remote = RemoteScene::new(move |step| match step {
+            nsh_dev::protocol::TestStep::Scene {
+                query: nsh_dev::protocol::SceneQuery::ScreenSnapshot,
+            } => Ok(wire.clone()),
+            nsh_dev::protocol::TestStep::Layout { selector } => Ok(layouts
+                .get(&selector)
+                .cloned()
+                .unwrap_or(serde_json::Value::Null)),
+            other => panic!("unexpected scene query: {other:?}"),
         });
         assert_eq!(remote.semantic_tree().unwrap(), expected);
         assert!(remote.long_press_disabled(3).unwrap());
         assert!(remote.keybindings().unwrap().is_empty());
-        let empty =
-            RemoteScene::new(|_| Ok(serde_json::to_value(Screen::default().snapshot()).unwrap()));
+        let empty_wire = serde_json::to_value(Screen::default().snapshot()).unwrap();
+        let empty = RemoteScene::new(move |step| match step {
+            nsh_dev::protocol::TestStep::Scene {
+                query: nsh_dev::protocol::SceneQuery::ScreenSnapshot,
+            } => Ok(empty_wire.clone()),
+            nsh_dev::protocol::TestStep::Layout { .. } => Ok(serde_json::Value::Null),
+            other => panic!("unexpected empty scene query: {other:?}"),
+        });
         assert_eq!(empty.semantic_tree().unwrap(), nodes(&Screen::default()));
         let bad = RemoteScene::new(|_| Ok(serde_json::json!({})));
         assert!(bad.semantic_tree().is_err());

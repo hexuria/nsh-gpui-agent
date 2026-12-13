@@ -2419,6 +2419,13 @@ fn long_press_at_targets_an_inline_span_under_its_text_owner_hit() {
 }
 
 fn target_scene(nodes: Vec<SemanticNode>) -> Arc<WithNodes> {
+    target_scene_with_scrolls(nodes, std::collections::HashMap::new())
+}
+
+fn target_scene_with_scrolls(
+    nodes: Vec<SemanticNode>,
+    scrolls: std::collections::HashMap<NodeId, Vec<(NodeId, bool)>>,
+) -> Arc<WithNodes> {
     Arc::new(WithNodes(
         nodes,
         Vec::new(),
@@ -2430,8 +2437,11 @@ fn target_scene(nodes: Vec<SemanticNode>) -> Arc<WithNodes> {
                 query: nsh_dev::protocol::SceneQuery::TakeErrors,
             } => Ok(serde_json::json!([])),
             TestStep::Scene {
-                query: nsh_dev::protocol::SceneQuery::ScrollAncestors { .. },
-            } => Ok(serde_json::json!([])),
+                query: nsh_dev::protocol::SceneQuery::ScrollAncestors { id },
+            } => Ok(
+                serde_json::to_value(scrolls.get(&id).cloned().unwrap_or_default())
+                    .map_err(|error| error.to_string())?,
+            ),
             _ => Err("unexpected scene query".into()),
         }),
     ))
@@ -2585,6 +2595,67 @@ fn unrealized_row_press_taps_by_its_layout_bounds() {
 
     assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 1);
     assert_eq!(*pressed_at.lock().unwrap(), vec![frame.center()]);
+}
+
+#[test]
+fn unrealized_row_press_translates_layout_bounds_by_the_realized_owner() {
+    // Android's modal content can start below the status bar while input
+    // coordinates are in the dialog window. The realized owner's native
+    // displacement moves the row's logical layout point into that input
+    // space without a platform constant.
+    let frame = Bounds::new(point(px(10.0), px(40.0)), size(px(80.0), px(20.0)));
+    let mut nodes = sheet_row_nodes(Some(frame));
+    nodes[1].frame = Some(Bounds::new(Point::default(), size(px(100.0), px(100.0))));
+    let native_owner = Bounds::new(point(px(0.0), px(24.0)), size(px(100.0), px(100.0)));
+    let (agent, presses, pressed_at) = sheet_row_agent(
+        nodes,
+        Ok(Some(2)),
+        &[
+            (1, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+            (2, native_owner),
+        ],
+    );
+
+    agent.press_node(3).unwrap();
+
+    assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 1);
+    let expected = frame.center() + point(px(0.0), px(24.0));
+    assert_eq!(*pressed_at.lock().unwrap(), vec![expected]);
+}
+
+#[test]
+fn visible_native_target_near_a_scroller_edge_is_hit_tested_before_scrolling() {
+    let row = Bounds::new(point(px(10.0), px(0.0)), size(px(80.0), px(10.0)));
+    let scroller = Bounds::new(point(px(0.0), px(0.0)), size(px(100.0), px(100.0)));
+    let mut scrolls = std::collections::HashMap::new();
+    scrolls.insert(3, vec![(2, false)]);
+    let presses = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let pressed_at = Arc::new(Mutex::new(Vec::new()));
+    let agent = Agent::requiring_native_hit_test(
+        target_scene_with_scrolls(sheet_row_nodes(None), scrolls),
+        Box::new(GateNative {
+            windows: None,
+            bounds: [(2, scroller), (3, row)].into(),
+            text_bounds: Default::default(),
+            hit: Ok(Some(3)),
+            hits: Arc::new(Mutex::new(Vec::new())),
+            presses: presses.clone(),
+            pressed_at: pressed_at.clone(),
+            long_presses: Arc::new(Mutex::new(Vec::new())),
+            typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            viewport: size(px(100.0), px(100.0)),
+        }),
+    );
+    GATE_SCROLLED.with(|scrolled| scrolled.set(false));
+
+    agent.press_node(3).unwrap();
+
+    assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 1);
+    assert_eq!(*pressed_at.lock().unwrap(), vec![row.center()]);
+    assert!(
+        !GATE_SCROLLED.with(std::cell::Cell::get),
+        "a visible target takes no preparatory scroll gesture"
+    );
 }
 
 #[test]
