@@ -3077,6 +3077,38 @@ fn a_layout_only_row_clipped_out_of_another_list_is_not_a_cover() {
 }
 
 #[test]
+fn an_unrealized_row_clipped_out_of_its_scroll_port_is_not_pressed_elsewhere() {
+    // Virtualized layout can still contain a row above its list. Without the
+    // scroll port's clip, its center would be inside the window and a
+    // synthetic press there could activate whichever visible row is painted
+    // at that point.
+    let mut nodes = scrolled_row_nodes(0.0, false);
+    nodes[1].frame = Some(Bounds::new(
+        point(px(0.0), px(70.0)),
+        size(px(100.0), px(30.0)),
+    ));
+    let (agent, presses, _) = sheet_row_agent_with(
+        nodes,
+        Ok(Some(2)),
+        &[
+            (1, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+            (
+                2,
+                Bounds::new(point(px(0.0), px(70.0)), size(px(100.0), px(30.0))),
+            ),
+        ],
+        true,
+        true,
+        &[(2, Point::default())],
+    );
+
+    let error = agent.press_node(3).unwrap_err();
+
+    assert!(error.contains("offscreen"), "{error}");
+    assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 0);
+}
+
+#[test]
 fn layout_only_rows_keep_the_native_view_refusal_off_android_or_without_hit_tests() {
     let frame = Bounds::new(point(px(10.0), px(40.0)), size(px(80.0), px(20.0)));
     for (layout_only_targets, strict) in [(false, true), (true, false)] {

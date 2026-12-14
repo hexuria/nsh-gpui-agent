@@ -1490,20 +1490,19 @@ impl Agent {
         None
     }
 
-    /// Whether a layout-only frame is visible at `at` after the clips of
-    /// its ancestors. A row can remain in layout outside its list's visible
-    /// scroll port; its uncorrected frame may overlap the target, but the
-    /// clip means it is not painted there and cannot cover the target.
-    fn layout_only_visible_at(
+    /// `visible` after the clips of a layout-only node's ancestors. A row
+    /// can remain in layout outside its list's visible scroll port; its
+    /// uncorrected frame may overlap the input window, but the clip means
+    /// it is not painted there. A target requires every clip to be proven;
+    /// a possible cover only needs a proven clip not to exclude it, since
+    /// treating an unknown clip as empty could hide a real cover.
+    fn layout_only_visible_bounds_in(
         &self,
         nodes: &[SemanticNode],
         node: &SemanticNode,
-        frame: Bounds<Points>,
-        at: Point<Points>,
-    ) -> bool {
-        if !frame.contains(&at) {
-            return false;
-        }
+        mut visible: Bounds<Points>,
+        require_proven_clips: bool,
+    ) -> Option<Bounds<Points>> {
         let by_id: std::collections::HashMap<NodeId, &SemanticNode> =
             nodes.iter().map(|node| (node.id, node)).collect();
         let mut parent = node.parent;
@@ -1512,12 +1511,17 @@ impl Agent {
                 break;
             };
             if ancestor.clipping || ancestor.scroll {
-                let clip = self.native.bounds(id).or_else(|| {
-                    self.layout_only_geometry_in(nodes, ancestor)
-                        .map(|(_, bounds, _)| bounds)
-                });
-                if clip.is_some_and(|clip| !clip.contains(&at)) {
-                    return false;
+                let clip = if let Some(clip) = self.native.bounds(id) {
+                    Some(clip)
+                } else {
+                    match self.layout_only_geometry_in(nodes, ancestor) {
+                        Some((_, clip, None)) => Some(clip),
+                        _ if require_proven_clips => return None,
+                        _ => None,
+                    }
+                };
+                if let Some(clip) = clip {
+                    visible = intersection(visible, clip)?;
                 }
             }
             if ancestor.modal {
@@ -1525,7 +1529,22 @@ impl Agent {
             }
             parent = ancestor.parent;
         }
-        true
+        Some(visible)
+    }
+
+    /// Whether a layout-only frame is visible at `at` after the clips of
+    /// its ancestors.
+    fn layout_only_visible_at(
+        &self,
+        nodes: &[SemanticNode],
+        node: &SemanticNode,
+        frame: Bounds<Points>,
+        at: Point<Points>,
+    ) -> bool {
+        frame.contains(&at)
+            && self
+                .layout_only_visible_bounds_in(nodes, node, frame, false)
+                .is_some_and(|visible| visible.contains(&at))
     }
 
     /// The topmost layout-only node at `at`, whatever realized ancestor
@@ -1657,9 +1676,15 @@ impl Agent {
                 if node.frame.is_none() {
                     return Err(no_native());
                 }
-                let geometry = self.target_geometry(node).ok_or_else(no_native)?;
+                let nodes = self.scene.semantic_tree().map_err(|_| no_native())?;
+                let geometry = self
+                    .target_geometry_in(node, Some(&nodes))
+                    .ok_or_else(no_native)?;
                 let window = Bounds::new(Point::default(), self.native.viewport());
                 let visible = intersection(window, geometry.bounds)
+                    .and_then(|visible| {
+                        self.layout_only_visible_bounds_in(&nodes, node, visible, true)
+                    })
                     .ok_or_else(|| format!("`{selector}` is offscreen"))?;
                 Ok(visible.center())
             }
