@@ -1582,6 +1582,51 @@ impl Agent {
         }
     }
 
+    /// Whether a layout-only cover is fixed chrome outside the clearing
+    /// scroll's retry policy. The retry remains for a cover inside the
+    /// target's scroller, which scrolls with the target, and for one owned
+    /// by the window root, which floats over the content. A cover owned by
+    /// an intermediate realized container — a sheet footer owned by the
+    /// sheet root — is fixed to that container, so the refusal is final
+    /// instead of spending two gestures swiping the list underneath it.
+    /// Realized covers keep the native hit-test retry this predates.
+    fn fixed_layout_only_cover(&self, target_id: NodeId, cover_id: NodeId) -> bool {
+        let Ok(nodes) = self.scene.semantic_tree() else {
+            return false;
+        };
+        let by_id: std::collections::HashMap<NodeId, &SemanticNode> =
+            nodes.iter().map(|node| (node.id, node)).collect();
+        let (Some(target), Some(cover)) = (
+            by_id.get(&target_id).copied(),
+            by_id.get(&cover_id).copied(),
+        ) else {
+            return false;
+        };
+        if self.native.bounds(cover.id).is_some() {
+            return false;
+        }
+        let parents = mounted_parents(&nodes);
+        let mut at = target.parent;
+        while let Some(id) = at {
+            let Some(ancestor) = by_id.get(&id).copied() else {
+                break;
+            };
+            if ancestor.scroll && is_descendant_or_same(cover.id, id, &parents) {
+                return false;
+            }
+            if ancestor.modal {
+                break;
+            }
+            at = ancestor.parent;
+        }
+        let Some((owner, _, _)) = self.layout_only_geometry_in(&nodes, cover) else {
+            return false;
+        };
+        !by_id
+            .get(&owner)
+            .is_some_and(|owner| owner.parent.is_none())
+    }
+
     fn target_geometry_in(
         &self,
         node: &SemanticNode,
@@ -3415,8 +3460,11 @@ impl Agent {
                     {
                         return Err(after_scrolls(error, scrolled));
                     }
-                    let moved = match self.scroll_towards_middle(native_owner, occluder_of(&error))
-                    {
+                    let occluder = occluder_of(&error);
+                    if occluder.is_some_and(|cover| self.fixed_layout_only_cover(id, cover)) {
+                        return Err(after_scrolls(error, scrolled));
+                    }
+                    let moved = match self.scroll_towards_middle(native_owner, occluder) {
                         Ok(moved) => moved,
                         Err(scroll_error) => return Err(after_scrolls(scroll_error, scrolled)),
                     };

@@ -239,6 +239,7 @@ impl Native for GateNative {
     fn scroll(&self, at: Point<Points>, _: Point<Points>) {
         GATE_SCROLLED.with(std::cell::Cell::get);
         GATE_SCROLLED.with(|scrolled| scrolled.set(true));
+        GATE_SCROLL_COUNT.with(|count| count.set(count.get() + 1));
         self.record("scroll", Some(at));
     }
     fn drag(
@@ -339,6 +340,7 @@ thread_local! {
     /// the hit [`GateNative`] answers once one was (a cover that scrolling
     /// moves out from over the target).
     static GATE_SCROLLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static GATE_SCROLL_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static GATE_HIT_AFTER_SCROLL: std::cell::Cell<Option<NodeId>> = const { std::cell::Cell::new(None) };
     /// What a hit at the window's vertical middle answers in a test whose
     /// fixed hit is an overlay there (the scroll gesture's safe landing).
@@ -3030,6 +3032,75 @@ fn unrealized_row_press_is_refused_when_a_layout_only_cover_has_another_realized
 
     assert_eq!(error, "occluded_by: 6");
     assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 0);
+}
+
+#[test]
+fn a_static_layout_only_footer_refuses_without_swiping_the_list() {
+    let _strict_env_lock = STRICT_ENV_LOCK.lock().unwrap();
+    let strict_before = std::env::var_os("GPUI_AGENT_PRESS_STRICT");
+    unsafe {
+        std::env::remove_var("GPUI_AGENT_PRESS_STRICT");
+    }
+    GATE_SCROLL_COUNT.with(|count| count.set(0));
+    GATE_SCROLLED.with(|scrolled| scrolled.set(false));
+    let frame = Bounds::new(point(px(10.0), px(40.0)), size(px(80.0), px(20.0)));
+    let scroller = Bounds::new(point(px(0.0), px(30.0)), size(px(100.0), px(60.0)));
+    let content_bounds = Bounds::new(point(px(0.0), px(30.0)), size(px(100.0), px(120.0)));
+    let full = Bounds::new(Point::default(), size(px(100.0), px(100.0)));
+    let root = semantic_node(1, None, false, SemanticTarget::View);
+    let mut list = semantic_node(2, Some(1), false, SemanticTarget::View);
+    list.scroll = true;
+    list.core_scroll_offset = Some(Point::default());
+    list.frame = Some(scroller);
+    let mut content = semantic_node(4, Some(2), false, SemanticTarget::View);
+    content.frame = Some(content_bounds);
+    let mut row = semantic_node(3, Some(4), true, SemanticTarget::View);
+    row.frame = Some(frame);
+    let mut sheet = semantic_node(5, Some(1), false, SemanticTarget::View);
+    sheet.frame = Some(full);
+    let mut footer = semantic_node(6, Some(5), false, SemanticTarget::View);
+    footer.frame = Some(Bounds::new(
+        point(px(20.0), px(45.0)),
+        size(px(40.0), px(10.0)),
+    ));
+    let nodes = vec![root, list, content, row, sheet, footer];
+    let mut scrolls = std::collections::HashMap::new();
+    scrolls.insert(4, vec![(2, false)]);
+    let presses = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let pressed_at = Arc::new(Mutex::new(Vec::new()));
+    let agent = Agent::requiring_native_hit_test(
+        target_scene_with_scrolls(nodes, scrolls),
+        Box::new(GateNative {
+            windows: None,
+            bounds: [(1, full), (2, scroller), (4, content_bounds), (5, full)].into(),
+            text_bounds: Default::default(),
+            hit: Ok(Some(4)),
+            hits: Arc::new(Mutex::new(Vec::new())),
+            presses: presses.clone(),
+            pressed_at,
+            long_presses: Arc::new(Mutex::new(Vec::new())),
+            typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            layout_only_targets: true,
+            scroll_offsets: [(2, Point::default())].into(),
+            viewport: size(px(100.0), px(100.0)),
+        }),
+    );
+
+    let error = agent.press_node(3).unwrap_err();
+
+    assert_eq!(error, "occluded_by: 6");
+    assert_eq!(GATE_SCROLL_COUNT.with(std::cell::Cell::get), 0);
+    assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 0);
+    match strict_before {
+        Some(value) => unsafe {
+            std::env::set_var("GPUI_AGENT_PRESS_STRICT", value);
+        },
+        None => unsafe {
+            std::env::remove_var("GPUI_AGENT_PRESS_STRICT");
+        },
+    }
+    GATE_SCROLL_COUNT.with(|count| count.set(0));
+    GATE_SCROLLED.with(|scrolled| scrolled.set(false));
 }
 
 #[test]
