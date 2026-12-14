@@ -1,0 +1,30 @@
+│   │   └── tokio v1.54.2 (*)
+│   ├── nsh-global-menu v0.1.0 (<ebirforms-checkout>/nsh/modules/global-menu)
+│   │   ├── log v0.4.35
+│   │   └── nsh-core v0.8.1 (<nsh-checkout>/crates/nsh-core) (*)
+│   ├── nsh-gpui-agent-android v0.1.0 (<nsh-gpui-agent-checkout>/crates/nsh-gpui-agent-android)
+│   │   ├── ctor v1.0.14
+│   │   │   ├── link-section v0.19.4
+│   │   │   └── linktime-proc-macro v0.2.3 (proc-macro)
+│   │   ├── jni v0.21.1 (*)
+│   │   ├── log v0.4.35
+│   │   ├── nsh-agent-actions v0.1.0 (<nsh-gpui-agent-checkout>/crates/nsh-agent-actions)
+│   │   │   ├── log v0.4.35
+│   │   │   ├── nsh-core v0.8.1 (<nsh-checkout>/crates/nsh-core) (*)
+│   │   │   ├── nsh-dev v0.8.1 (<nsh-checkout>/crates/nsh-dev) (*)
+│   │   │   ├── nsh-testing v0.8.1 (<nsh-checkout>/crates/nsh-testing) (*)
+│   │   │   ├── serde v1.0.230 (*)
+│   │   │   └── serde_json v1.0.157 (*)
+│   │   ├── nsh-core v0.8.1 (<nsh-checkout>/crates/nsh-core) (*)
+│   │   ├── nsh-gpui-agent v0.1.0 (<nsh-gpui-agent-checkout>/crates/nsh-gpui-agent)
+│   │   │   ├── gpui-agent v0.6.0
+│   │   │   │   ├── base64 v0.22.1
+│   │   │   │   ├── hmac v0.12.1 (*)
+│   │   │   │   ├── log v0.4.35
+│   │   │   │   ├── png v0.17.16 (*)
+│   │   │   │   ├── serde v1.0.230 (*)
+│   │   │   │   ├── serde_json v1.0.157 (*)
+│   │   │   │   ├── sha2 v0.10.9 (*)
+│   │   │   │   └── thiserror v2.0.21 (*)
+│   │   │   ├── log v0.4.35
+│   │   │   ├── nsh-agent-actions v0.1.0 (<nsh-gpui-agent-checkout>/crates/nsh-agent-actions) (*)
