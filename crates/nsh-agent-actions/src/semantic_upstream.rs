@@ -14,7 +14,7 @@ use nsh_core::{Checked, NodeId};
 use nsh_dev::protocol::{AccessibilityNode, PickTarget, ViewLayout};
 use nsh_testing::{Pick, agent::Scene};
 
-use crate::{SemanticNode, SemanticTarget, view_layout_bounds};
+use crate::{SemanticNode, SemanticTarget};
 
 struct Entry<'a> {
     node: &'a AccessibilityNode,
@@ -142,6 +142,22 @@ fn resolve(
             Ok(id)
         }
     })
+}
+
+/// The bounds a [`ViewLayout`] answer carries, in root points.
+fn view_layout_bounds(
+    layout: &ViewLayout,
+) -> nsh_core::geometry::Bounds<nsh_core::geometry::Points> {
+    nsh_core::geometry::Bounds::new(
+        nsh_core::geometry::point(
+            nsh_core::geometry::Points(layout.x),
+            nsh_core::geometry::Points(layout.y),
+        ),
+        nsh_core::geometry::Size::new(
+            nsh_core::geometry::Points(layout.width),
+            nsh_core::geometry::Points(layout.height),
+        ),
+    )
 }
 
 fn semantic_node(

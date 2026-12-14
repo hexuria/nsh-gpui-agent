@@ -15,7 +15,7 @@ use nsh_core::{
     NodeId,
     geometry::{Bounds, Point, Points, Size, point},
 };
-use nsh_dev::protocol::{PickTarget, ViewLayout};
+use nsh_dev::protocol::PickTarget;
 use nsh_testing::{
     DragOptions, Pick,
     agent::{Key, LANDING, Native, Scene},
@@ -319,14 +319,6 @@ struct TargetGeometry {
     owner: NodeId,
     bounds: Bounds<Points>,
     synthetic: bool,
-}
-
-/// The bounds a [`ViewLayout`] answer carries, in root points.
-pub(crate) fn view_layout_bounds(layout: &ViewLayout) -> Bounds<Points> {
-    Bounds::new(
-        point(Points(layout.x), Points(layout.y)),
-        Size::new(Points(layout.width), Points(layout.height)),
-    )
 }
 
 /// What a targeted input had selected before a copy or cut, when the platform
@@ -1258,6 +1250,18 @@ impl Agent {
         self.target_geometry(node).map(|geometry| geometry.bounds)
     }
 
+    /// Current native bounds for `node` with its whole semantic tree already
+    /// at hand: looking up an unrealized view's realized owner walks `nodes`
+    /// rather than rebuilding the tree once per row.
+    pub fn node_native_bounds_in(
+        &self,
+        node: &SemanticNode,
+        nodes: &[SemanticNode],
+    ) -> Option<Bounds<Points>> {
+        self.target_geometry_in(node, Some(nodes))
+            .map(|geometry| geometry.bounds)
+    }
+
     /// Current native viewport.
     pub fn native_viewport(&self) -> Size<Points> {
         self.native.viewport()
@@ -1376,6 +1380,14 @@ impl Agent {
     }
 
     fn target_geometry(&self, node: &SemanticNode) -> Option<TargetGeometry> {
+        self.target_geometry_in(node, None)
+    }
+
+    fn target_geometry_in(
+        &self,
+        node: &SemanticNode,
+        tree: Option<&[SemanticNode]>,
+    ) -> Option<TargetGeometry> {
         match &node.native_target {
             SemanticTarget::View => {
                 if let Some(bounds) = self.native.bounds(node.id) {
@@ -1390,7 +1402,14 @@ impl Agent {
                 // bounds, owned by the nearest ancestor a native view
                 // realizes — the host's hit at the row lands inside it.
                 let frame = node.frame?;
-                let nodes = self.scene.semantic_tree().ok()?;
+                let owned;
+                let nodes = match tree {
+                    Some(nodes) => nodes,
+                    None => {
+                        owned = self.scene.semantic_tree().ok()?;
+                        &owned
+                    }
+                };
                 let mut owner = node.parent;
                 while let Some(id) = owner {
                     if let Some(owner_native) = self.native.bounds(id) {

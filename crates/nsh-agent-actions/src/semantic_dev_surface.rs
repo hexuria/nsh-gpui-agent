@@ -8,10 +8,10 @@ use nsh_core::{
 };
 use nsh_testing::{
     LayoutNode, Screen,
-    agent::{Model, RemoteScene, Scene},
+    agent::{Model, RemoteScene},
 };
 
-use crate::{SemanticKeybinding, SemanticNode, SemanticScene, SemanticTarget, view_layout_bounds};
+use crate::{SemanticKeybinding, SemanticNode, SemanticScene, SemanticTarget};
 
 impl SemanticScene for Model {
     fn semantic_tree(&self) -> Result<Vec<SemanticNode>, String> {
@@ -61,13 +61,12 @@ fn native_hold_receiver(screen: &impl ScreenData, id: NodeId) -> Option<NodeId> 
 
 impl SemanticScene for RemoteScene {
     fn semantic_tree(&self) -> Result<Vec<SemanticNode>, String> {
-        let mut nodes = nodes(&self.screen_snapshot()?);
-        for node in &mut nodes {
-            if let Some(layout) = self.layout(&format!("view:{}", node.id))? {
-                node.frame = Some(view_layout_bounds(&layout));
-            }
-        }
-        Ok(nodes)
+        // A remote tree is the web agent's tree. Its rows are DOM-native;
+        // the snapshot's parent-relative frames are enough there, and one
+        // blocking layout round-trip per node would make every web snapshot
+        // and press quadratic in latency. The in-process Android surface
+        // above uses exact `layout_nodes` frames instead.
+        Ok(nodes(&self.screen_snapshot()?))
     }
 
     fn keybindings(&self) -> Result<Vec<SemanticKeybinding>, String> {

@@ -961,7 +961,7 @@ impl<'a> SnapshotIndex<'a> {
             children,
             bounds: nodes
                 .iter()
-                .filter_map(|node| Some((node.id, agent.node_native_bounds(node)?)))
+                .filter_map(|node| Some((node.id, agent.node_native_bounds_in(node, nodes)?)))
                 .collect(),
             ids: stable_ids(nodes),
             viewport: agent.native_viewport(),
@@ -2175,7 +2175,19 @@ mod tests {
     #[test]
     fn snapshot_builds_the_semantic_tree_once() {
         let builds = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let host = snapshot_host(SnapshotScene(Ok(sample_nodes()), 1, builds.clone()));
+        let mut nodes = sample_nodes();
+        // An unrealized row with layout bounds makes its geometry lookup
+        // walk to the realized root. That walk must reuse this same tree:
+        // rebuilding it once per row makes a snapshot quadratic.
+        nodes[0].frame = Some(Bounds::new(
+            Point::new(Points(0.0), Points(0.0)),
+            Size::new(Points(100.0), Points(100.0)),
+        ));
+        nodes[1].frame = Some(Bounds::new(
+            Point::new(Points(80.0), Points(80.0)),
+            Size::new(Points(30.0), Points(30.0)),
+        ));
+        let host = snapshot_host(SnapshotScene(Ok(nodes), 1, builds.clone()));
         let snapshot = host.snapshot();
         assert!(snapshot.ready);
         assert_eq!(snapshot.nodes[0].children.len(), 2);
