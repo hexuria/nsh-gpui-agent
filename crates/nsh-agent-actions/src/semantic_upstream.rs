@@ -192,6 +192,7 @@ fn semantic_node(
         parent,
         test_id: None,
         frame: layout.map(view_layout_bounds),
+        core_scroll_offset: None,
         role: role.to_owned(),
         label: node
             .label

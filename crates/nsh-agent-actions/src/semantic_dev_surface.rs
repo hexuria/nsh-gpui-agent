@@ -3,8 +3,9 @@
 
 use crate::screen_data::{ScreenData, ViewData};
 use nsh_core::{
-    AccessibilityRole, EventKind, NodeId, ROOT_ID as ROOT, ViewKind, desktop::MenuRole,
-    geometry::Bounds,
+    AccessibilityRole, EventKind, NodeId, ROOT_ID as ROOT, ViewKind,
+    desktop::MenuRole,
+    geometry::{Bounds, Point, Points},
 };
 use nsh_testing::{
     LayoutNode, Screen,
@@ -335,6 +336,51 @@ fn window_frame(
     Some(frame)
 }
 
+/// The offset `layout_nodes` subtracted for scroll view `id`, derived from
+/// a direct child's parent-relative frame and its exact root-relative frame:
+/// `exact(child) = exact(scroll) + local(child) - offset`. Keeping it beside
+/// the snapshot lets the agent compare the core's frame with the native
+/// scroller at dispatch time.
+fn core_scroll_offset(
+    screen: &impl ScreenData,
+    id: NodeId,
+    frames: &std::collections::HashMap<NodeId, Bounds<nsh_core::geometry::Points>>,
+) -> Option<Point<Points>> {
+    let scroll = frames.get(&id)?;
+    let mut offset = None;
+    for child in screen.children(id) {
+        let Some(view) = screen.mounted(*child) else {
+            continue;
+        };
+        if view.kind() == Some(ViewKind::Modal) {
+            continue;
+        }
+        let Some(exact) = frames.get(child) else {
+            continue;
+        };
+        let local = view.frame().origin;
+        let child_offset = Point::new(
+            Points(scroll.origin.x.0 + local.x.0 - exact.origin.x.0),
+            Points(scroll.origin.y.0 + local.y.0 - exact.origin.y.0),
+        );
+        if let Some(first) = offset {
+            let first: Point<Points> = first;
+            // A sticky child does not move with the rows: when two direct
+            // children imply different offsets the layout does not prove
+            // either one, and a layout-only target in the scroller is
+            // refused rather than trusted.
+            if (first.x.0 - child_offset.x.0).abs() > 0.5
+                || (first.y.0 - child_offset.y.0).abs() > 0.5
+            {
+                return None;
+            }
+        } else {
+            offset = Some(child_offset);
+        }
+    }
+    offset
+}
+
 fn nodes_live(screen: &Screen) -> Vec<SemanticNode> {
     let frames: std::collections::HashMap<NodeId, Bounds<nsh_core::geometry::Points>> = screen
         .layout_nodes()
@@ -471,6 +517,11 @@ fn nodes_with_frames(
             frame: frames
                 .and_then(|frames| frames.get(&id).copied())
                 .or_else(|| window_frame(screen, id)),
+            core_scroll_offset: if view.scrolls() {
+                frames.and_then(|frames| core_scroll_offset(screen, id, frames))
+            } else {
+                None
+            },
             native_target: if view.canvas_node() {
                 view.parent()
                     .map_or_else(SemanticTarget::default, |owner| SemanticTarget::Canvas {
@@ -693,11 +744,14 @@ mod tests {
             },
         ]));
 
-        let row = nodes_live(&screen)
-            .into_iter()
-            .find(|node| node.id == 4)
-            .unwrap();
+        let nodes = nodes_live(&screen);
+        let row = nodes.iter().find(|node| node.id == 4).unwrap();
         assert_eq!(row.frame, Some(frame(47.0, 21.0, 20.0, 10.0)));
+        let scroll = nodes.iter().find(|node| node.id == 2).unwrap();
+        assert_eq!(
+            scroll.core_scroll_offset,
+            Some(Point::new(Points(0.0), Points(15.0)))
+        );
     }
 
     #[test]

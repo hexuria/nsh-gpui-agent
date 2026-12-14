@@ -179,6 +179,8 @@ struct GateNative {
     long_presses: LongPressRecords,
     typed: Arc<std::sync::atomic::AtomicUsize>,
     viewport: Size<Points>,
+    layout_only_targets: bool,
+    scroll_offsets: std::collections::HashMap<NodeId, Point<Points>>,
 }
 
 impl Native for GateNative {
@@ -397,6 +399,14 @@ impl GateNative {
 }
 
 impl StrictNative for GateNative {
+    fn supports_layout_only_view_targets(&self) -> bool {
+        self.layout_only_targets
+    }
+
+    fn scroll_offset(&self, id: NodeId) -> Option<Point<Points>> {
+        self.scroll_offsets.get(&id).copied()
+    }
+
     fn focus_known(&self) -> bool {
         true
     }
@@ -1135,6 +1145,8 @@ fn two_window_agent() -> (Agent, Arc<WindowRecords>) {
         pressed_at: Arc::default(),
         long_presses: Arc::default(),
         typed: Arc::default(),
+        layout_only_targets: false,
+        scroll_offsets: Default::default(),
         viewport: size(px(100.0), px(100.0)),
     };
     (
@@ -1321,6 +1333,8 @@ fn secondary_press_agent() -> (Agent, Arc<WindowRecords>) {
         pressed_at: Arc::default(),
         long_presses: Arc::default(),
         typed: Arc::default(),
+        layout_only_targets: false,
+        scroll_offsets: Default::default(),
         viewport: size(px(100.0), px(100.0)),
     };
     (
@@ -1578,6 +1592,8 @@ fn secondary_press_scroll_clear_rechecks_post_scroll_tree_and_preserves_scroll_c
             pressed_at: Arc::default(),
             long_presses: Arc::default(),
             typed: Arc::default(),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: size(px(100.0), px(100.0)),
         }),
     );
@@ -1611,6 +1627,8 @@ fn secondary_press_scroll_clear_rechecks_post_scroll_tree_and_preserves_scroll_c
             pressed_at: Arc::default(),
             long_presses: Arc::default(),
             typed: Arc::default(),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: size(px(100.0), px(100.0)),
         }),
     );
@@ -1655,6 +1673,8 @@ fn secondary_press_respects_require_hit_test_false() {
             pressed_at: Arc::default(),
             long_presses: Arc::default(),
             typed: Arc::default(),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: size(px(100.0), px(100.0)),
         }),
     );
@@ -1748,6 +1768,8 @@ fn hidden_text_input_marks_hidden_context_menu_owners_and_blocks_parent_secondar
             pressed_at: Arc::default(),
             long_presses: Arc::default(),
             typed: Arc::default(),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: size(px(100.0), px(100.0)),
         }),
     );
@@ -1779,6 +1801,8 @@ fn unavailable_node_window_dispatches_no_input() {
         pressed_at: Arc::default(),
         long_presses: Arc::default(),
         typed: Arc::default(),
+        layout_only_targets: false,
+        scroll_offsets: Default::default(),
         viewport: size(px(100.0), px(100.0)),
     });
     assert_eq!(
@@ -1836,6 +1860,8 @@ fn gate_agent(
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed,
             viewport,
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
         }),
     )
 }
@@ -1869,6 +1895,8 @@ fn gate_long_press_agent_with(
             pressed_at: Arc::default(),
             long_presses,
             typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: size(px(100.0), px(100.0)),
         }),
     )
@@ -2518,6 +2546,8 @@ fn manual_clock_long_press_advances_the_remaining_hold() {
             pressed_at: Arc::default(),
             long_presses: long_presses.clone(),
             typed: Arc::default(),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: size(px(100.0), px(100.0)),
         }),
     );
@@ -2546,23 +2576,39 @@ fn sheet_row_agent(
     hit: Result<Option<NodeId>, String>,
     native: &[(NodeId, Bounds<Points>)],
 ) -> SheetRowProbe {
+    sheet_row_agent_with(nodes, hit, native, true, true, &[])
+}
+
+fn sheet_row_agent_with(
+    nodes: Vec<SemanticNode>,
+    hit: Result<Option<NodeId>, String>,
+    native: &[(NodeId, Bounds<Points>)],
+    layout_only_targets: bool,
+    strict: bool,
+    scroll_offsets: &[(NodeId, Point<Points>)],
+) -> SheetRowProbe {
     let presses = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let pressed_at = Arc::new(Mutex::new(Vec::new()));
-    let agent = Agent::requiring_native_hit_test(
-        target_scene(nodes),
-        Box::new(GateNative {
-            windows: None,
-            bounds: native.iter().copied().collect(),
-            text_bounds: Default::default(),
-            hit,
-            hits: Arc::new(Mutex::new(Vec::new())),
-            presses: presses.clone(),
-            pressed_at: pressed_at.clone(),
-            long_presses: Arc::new(Mutex::new(Vec::new())),
-            typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-            viewport: size(px(100.0), px(100.0)),
-        }),
-    );
+    let native = GateNative {
+        windows: None,
+        bounds: native.iter().copied().collect(),
+        text_bounds: Default::default(),
+        hit,
+        hits: Arc::new(Mutex::new(Vec::new())),
+        presses: presses.clone(),
+        pressed_at: pressed_at.clone(),
+        long_presses: Arc::new(Mutex::new(Vec::new())),
+        typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        layout_only_targets,
+        scroll_offsets: scroll_offsets.iter().copied().collect(),
+        viewport: size(px(100.0), px(100.0)),
+    };
+    let scene = target_scene(nodes);
+    let agent = if strict {
+        Agent::requiring_native_hit_test(scene, Box::new(native))
+    } else {
+        Agent::new(scene, Box::new(native))
+    };
     (agent, presses, pressed_at)
 }
 
@@ -2643,6 +2689,8 @@ fn visible_native_target_near_a_scroller_edge_is_hit_tested_before_scrolling() {
             pressed_at: pressed_at.clone(),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: size(px(100.0), px(100.0)),
         }),
     );
@@ -2785,6 +2833,201 @@ fn unrealized_row_press_taps_the_visible_part_of_a_clipped_row() {
     );
 }
 
+#[test]
+fn unrealized_row_press_is_refused_when_a_layout_only_cover_is_topmost() {
+    // The row and a chip drawn over it are both absent from the native view
+    // hierarchy. The chip is later in the core's tree order, so it is the
+    // topmost layout-only node at the tap point and the touch cannot be
+    // treated as the row's.
+    let frame = Bounds::new(point(px(10.0), px(40.0)), size(px(80.0), px(20.0)));
+    let mut nodes = sheet_row_nodes(Some(frame));
+    let mut cover = semantic_node(4, Some(2), true, SemanticTarget::View);
+    cover.frame = Some(Bounds::new(
+        point(px(20.0), px(45.0)),
+        size(px(40.0), px(10.0)),
+    ));
+    nodes.push(cover);
+    let (agent, presses, _) = sheet_row_agent(
+        nodes,
+        Ok(Some(2)),
+        &[
+            (1, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+            (2, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+        ],
+    );
+
+    let error = agent.press_node(3).unwrap_err();
+
+    assert_eq!(error, "occluded_by: 4");
+    assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 0);
+}
+
+#[test]
+fn unrealized_row_press_accepts_the_rows_layout_only_child_as_topmost() {
+    let frame = Bounds::new(point(px(10.0), px(40.0)), size(px(80.0), px(20.0)));
+    let mut nodes = sheet_row_nodes(Some(frame));
+    let mut child = semantic_node(4, Some(3), false, SemanticTarget::View);
+    child.frame = Some(Bounds::new(
+        point(px(20.0), px(45.0)),
+        size(px(40.0), px(10.0)),
+    ));
+    nodes.push(child);
+    let (agent, presses, _) = sheet_row_agent(
+        nodes,
+        Ok(Some(2)),
+        &[
+            (1, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+            (2, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+        ],
+    );
+
+    agent.press_node(3).unwrap();
+
+    assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 1);
+}
+
+#[test]
+fn unrealized_row_drag_is_refused_when_a_layout_only_cover_is_topmost() {
+    // Drags, focus, typing and hover all reach dispatch through the same
+    // ActionProof::None actionability gate, so the drag regression covers
+    // the shared path rather than only presses.
+    let frame = Bounds::new(point(px(10.0), px(40.0)), size(px(80.0), px(20.0)));
+    let mut nodes = sheet_row_nodes(Some(frame));
+    let mut cover = semantic_node(4, Some(2), false, SemanticTarget::View);
+    cover.frame = Some(frame);
+    nodes.push(cover);
+    let (agent, _, _) = sheet_row_agent(
+        nodes,
+        Ok(Some(2)),
+        &[
+            (1, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+            (2, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+        ],
+    );
+
+    let error = agent
+        .drag_node_by(3, None, point(px(0.0), px(10.0)))
+        .unwrap_err();
+
+    assert_eq!(error, "occluded_by: 4");
+}
+
+fn scrolled_row_nodes(core_y: f32, realized_content: bool) -> Vec<SemanticNode> {
+    let root = semantic_node(1, None, false, SemanticTarget::View);
+    let mut scroll = semantic_node(2, Some(1), false, SemanticTarget::View);
+    scroll.scroll = true;
+    scroll.frame = Some(Bounds::new(Point::default(), size(px(100.0), px(100.0))));
+    scroll.core_scroll_offset = Some(point(px(0.0), px(core_y)));
+    let row_frame = Bounds::new(point(px(10.0), px(40.0)), size(px(80.0), px(20.0)));
+    if realized_content {
+        let mut content = semantic_node(4, Some(2), false, SemanticTarget::View);
+        content.frame = Some(Bounds::new(Point::default(), size(px(100.0), px(100.0))));
+        let mut row = semantic_node(3, Some(4), true, SemanticTarget::View);
+        row.frame = Some(row_frame);
+        vec![root, scroll, content, row]
+    } else {
+        let mut row = semantic_node(3, Some(2), true, SemanticTarget::View);
+        row.frame = Some(row_frame);
+        vec![root, scroll, row]
+    }
+}
+
+#[test]
+fn native_scrolled_layout_row_is_refused_instead_of_tapped_at_a_stale_point() {
+    let (agent, presses, _) = sheet_row_agent_with(
+        scrolled_row_nodes(0.0, false),
+        Ok(Some(2)),
+        &[
+            (1, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+            (2, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+        ],
+        true,
+        true,
+        &[(2, point(px(0.0), px(20.0)))],
+    );
+
+    let error = agent.press_node(3).unwrap_err();
+
+    assert!(
+        error.contains("scroll view 2 moved after layout placed it"),
+        "{error}"
+    );
+    assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 0);
+}
+
+#[test]
+fn matching_native_scroll_offset_keeps_the_layout_row_tappable() {
+    let (agent, presses, pressed_at) = sheet_row_agent_with(
+        scrolled_row_nodes(20.0, false),
+        Ok(Some(2)),
+        &[
+            (1, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+            (2, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+        ],
+        true,
+        true,
+        &[(2, point(px(0.0), px(20.0)))],
+    );
+
+    agent.press_node(3).unwrap();
+
+    assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 1);
+    assert_eq!(pressed_at.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_realized_content_owner_corrects_the_rows_point_while_scroll_positions_match() {
+    // When the nearest realized ancestor moves with the scrolled content,
+    // its own native displacement already carries the native scroll offset;
+    // that case is not a stale frame. This owner still must be inside the
+    // scroller: the scroller itself is not enough.
+    let (agent, presses, _) = sheet_row_agent_with(
+        scrolled_row_nodes(0.0, true),
+        Ok(Some(4)),
+        &[
+            (1, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+            (2, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+            (
+                4,
+                Bounds::new(point(px(0.0), px(-20.0)), size(px(100.0), px(120.0))),
+            ),
+        ],
+        true,
+        true,
+        &[(2, point(px(0.0), px(20.0)))],
+    );
+
+    agent.press_node(3).unwrap();
+
+    assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 1);
+}
+
+#[test]
+fn layout_only_rows_keep_the_native_view_refusal_off_android_or_without_hit_tests() {
+    let frame = Bounds::new(point(px(10.0), px(40.0)), size(px(80.0), px(20.0)));
+    for (layout_only_targets, strict) in [(false, true), (true, false)] {
+        let (agent, presses, _) = sheet_row_agent_with(
+            sheet_row_nodes(Some(frame)),
+            Ok(Some(2)),
+            &[
+                (1, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+                (2, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+            ],
+            layout_only_targets,
+            strict,
+            &[],
+        );
+
+        let error = agent.press_node(3).unwrap_err();
+
+        assert!(
+            error.contains("no native view"),
+            "layout_only={layout_only_targets} strict={strict}: {error}"
+        );
+        assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 0);
+    }
+}
+
 fn semantic_node(
     id: NodeId,
     parent: Option<NodeId>,
@@ -2831,6 +3074,8 @@ fn button_label_press_rejects_siblings_and_accepts_only_its_ancestry() {
                 pressed_at: pressed_at.clone(),
                 long_presses: Arc::new(Mutex::new(Vec::new())),
                 typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+                layout_only_targets: false,
+                scroll_offsets: Default::default(),
                 viewport: size(px(100.0), px(100.0)),
             }),
         );
@@ -2878,6 +3123,8 @@ fn button_label_press_rejects_a_sibling_sharing_its_receiver() {
                 pressed_at: Arc::new(Mutex::new(Vec::new())),
                 long_presses: Arc::new(Mutex::new(Vec::new())),
                 typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+                layout_only_targets: false,
+                scroll_offsets: Default::default(),
                 viewport: size(px(100.0), px(100.0)),
             }),
         );
@@ -3048,6 +3295,8 @@ fn press_at_rejects_a_label_nothing_pressable_owns() {
                 pressed_at: Arc::new(Mutex::new(Vec::new())),
                 long_presses: Arc::new(Mutex::new(Vec::new())),
                 typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+                layout_only_targets: false,
+                scroll_offsets: Default::default(),
                 viewport: size(px(100.0), px(100.0)),
             }),
         );
@@ -3111,6 +3360,8 @@ fn press_at_takes_a_link_in_text_nothing_pressable_owns() {
                 pressed_at: pressed_at.clone(),
                 long_presses: Arc::new(Mutex::new(Vec::new())),
                 typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+                layout_only_targets: false,
+                scroll_offsets: Default::default(),
                 viewport: size(px(300.0), px(200.0)),
             }),
         );
@@ -3162,6 +3413,8 @@ fn canvas_max_id_does_not_make_a_missing_native_hit_actionable() {
                 pressed_at: Arc::new(Mutex::new(Vec::new())),
                 long_presses: Arc::new(Mutex::new(Vec::new())),
                 typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+                layout_only_targets: false,
+                scroll_offsets: Default::default(),
                 viewport: Size::new(px(100.0), px(100.0)),
             }),
         );
@@ -3210,6 +3463,8 @@ fn synthetic_canvas_and_text_targets_use_precise_native_geometry() {
             pressed_at: pressed_at.clone(),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: Size::new(px(300.0), px(200.0)),
         }),
     );
@@ -3250,6 +3505,8 @@ fn synthetic_canvas_and_text_targets_use_precise_native_geometry() {
             pressed_at: pressed_at.clone(),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: Size::new(px(300.0), px(200.0)),
         }),
     );
@@ -3295,6 +3552,8 @@ fn synthetic_canvas_targets_fail_closed_when_disabled_clipped_or_foreign_hit() {
                 pressed_at: Arc::new(Mutex::new(Vec::new())),
                 long_presses: Arc::new(Mutex::new(Vec::new())),
                 typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+                layout_only_targets: false,
+                scroll_offsets: Default::default(),
                 viewport: Size::new(px(300.0), px(200.0)),
             }),
         );
@@ -3388,6 +3647,8 @@ fn modal_contents_ignore_logical_host_clip_but_keep_overlay_scroll_clip() {
             pressed_at: Arc::new(Mutex::new(Vec::new())),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: Size::new(px(100.0), px(100.0)),
         }),
     );
@@ -3571,6 +3832,8 @@ fn a_view_without_native_bounds_is_not_on_screen_unless_strict() {
             pressed_at: Arc::new(Mutex::new(Vec::new())),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: Size::new(px(100.0), px(100.0)),
         };
         let scene = gate_scene(ViewKind::View, false, false);
@@ -3661,6 +3924,8 @@ fn press_refuses_an_independently_pressable_nested_control() {
             pressed_at: Arc::new(Mutex::new(Vec::new())),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: size(px(100.0), px(100.0)),
         }),
     );
@@ -3884,6 +4149,8 @@ fn scroll_node_only_scrolls_a_view_the_screen_marks_scrollable() {
             pressed_at: Arc::new(Mutex::new(Vec::new())),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: size(px(100.0), px(100.0)),
         }),
     );
@@ -3961,6 +4228,8 @@ fn drag_node_by_takes_an_explicit_origin_when_the_center_is_covered() {
             pressed_at: Arc::new(Mutex::new(Vec::new())),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: size(px(100.0), px(100.0)),
         }),
     );
@@ -4001,6 +4270,8 @@ fn press_at_on_a_decorative_hidden_icon_presses_its_ancestor_button() {
             pressed_at: pressed_at.clone(),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: size(px(100.0), px(100.0)),
         }),
     );
@@ -4033,6 +4304,8 @@ fn press_at_refuses_a_hidden_view_that_takes_its_own_presses() {
             pressed_at: Arc::new(Mutex::new(Vec::new())),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: size(px(100.0), px(100.0)),
         }),
     );
@@ -4227,6 +4500,8 @@ fn keyboard_agent(
             pressed_at: pressed_at.clone(),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: size(px(100.0), px(100.0)),
         }),
     );
@@ -4316,6 +4591,8 @@ fn keyboard_input_agent(
             pressed_at: pressed_at.clone(),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: typed.clone(),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: size(px(100.0), px(100.0)),
         }),
     );
@@ -4441,6 +4718,8 @@ fn overlay_agent_shaped(
             pressed_at: pressed_at.clone(),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: typed.clone(),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: size(px(100.0), px(100.0)),
         }),
     );
@@ -4486,6 +4765,8 @@ fn a_composite_wrapper_types_through_a_hidden_touch_cell() {
             pressed_at: pressed_at.clone(),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: typed.clone(),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: size(px(100.0), px(100.0)),
         }),
     );
@@ -4603,6 +4884,8 @@ fn a_modal_input_under_its_own_overlay_ignores_the_logical_host_clip() {
             pressed_at: pressed_at.clone(),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: typed.clone(),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: size(px(100.0), px(100.0)),
         }),
     );
@@ -5146,6 +5429,8 @@ fn a_press_occluded_by_a_floating_cover_scrolls_the_target_clear_and_presses() {
             pressed_at: pressed_at.clone(),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: size(px(100.0), px(100.0)),
         }),
     );
@@ -5196,6 +5481,8 @@ fn a_scroll_cleared_press_on_a_text_span_keeps_its_word() {
             pressed_at: pressed_at.clone(),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: size(px(100.0), px(100.0)),
         }),
     );
@@ -5235,6 +5522,8 @@ fn a_drag_start_covered_by_a_dialog_leaves_the_page_unscrolled() {
             pressed_at: Arc::new(Mutex::new(Vec::new())),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: size(px(100.0), px(100.0)),
         }),
     );
@@ -5270,6 +5559,8 @@ fn a_cover_inside_the_scroller_is_never_dragged_to_clear_the_target() {
             pressed_at: Arc::new(Mutex::new(Vec::new())),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: size(px(100.0), px(100.0)),
         }),
     );
@@ -5320,6 +5611,8 @@ fn an_input_press_to_focus_scrolls_clear_before_the_press_and_focus_wait() {
             pressed_at: pressed_at.clone(),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: typed.clone(),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: size(px(100.0), px(100.0)),
         }),
     );
@@ -5376,6 +5669,8 @@ fn an_input_press_to_focus_uses_its_touch_overlay_without_scrolling() {
             pressed_at: pressed_at.clone(),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: typed.clone(),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: size(px(100.0), px(100.0)),
         }),
     );
@@ -5416,6 +5711,8 @@ fn a_press_occluded_by_a_cover_that_does_not_move_still_refuses() {
             pressed_at: pressed_at.clone(),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: size(px(100.0), px(100.0)),
         }),
     );
@@ -5444,6 +5741,8 @@ fn a_refusal_after_scrolling_reports_the_scrolls_towards_the_middle() {
             pressed_at: Arc::new(Mutex::new(Vec::new())),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: size(px(100.0), px(100.0)),
         }),
     );
@@ -5477,6 +5776,8 @@ fn strict_presses_refuse_an_occluding_cover_without_scrolling() {
             pressed_at: Arc::new(Mutex::new(Vec::new())),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: size(px(100.0), px(100.0)),
         }),
     );
@@ -5560,6 +5861,8 @@ fn modal_agent(
             pressed_at: Arc::new(Mutex::new(Vec::new())),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: Size::new(px(100.0), px(100.0)),
         }),
     );
@@ -5756,6 +6059,8 @@ fn within_press_agent(
             pressed_at: pressed_at.clone(),
             long_presses: Arc::new(Mutex::new(Vec::new())),
             typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            layout_only_targets: false,
+            scroll_offsets: Default::default(),
             viewport: Size::new(px(100.0), px(100.0)),
         }),
     );
