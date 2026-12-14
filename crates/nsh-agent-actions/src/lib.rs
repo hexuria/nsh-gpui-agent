@@ -1490,6 +1490,44 @@ impl Agent {
         None
     }
 
+    /// Whether a layout-only frame is visible at `at` after the clips of
+    /// its ancestors. A row can remain in layout outside its list's visible
+    /// scroll port; its uncorrected frame may overlap the target, but the
+    /// clip means it is not painted there and cannot cover the target.
+    fn layout_only_visible_at(
+        &self,
+        nodes: &[SemanticNode],
+        node: &SemanticNode,
+        frame: Bounds<Points>,
+        at: Point<Points>,
+    ) -> bool {
+        if !frame.contains(&at) {
+            return false;
+        }
+        let by_id: std::collections::HashMap<NodeId, &SemanticNode> =
+            nodes.iter().map(|node| (node.id, node)).collect();
+        let mut parent = node.parent;
+        while let Some(id) = parent {
+            let Some(ancestor) = by_id.get(&id).copied() else {
+                break;
+            };
+            if ancestor.clipping {
+                let clip = self.native.bounds(id).or_else(|| {
+                    self.layout_only_geometry_in(nodes, ancestor)
+                        .map(|(_, bounds, _)| bounds)
+                });
+                if clip.is_some_and(|clip| !clip.contains(&at)) {
+                    return false;
+                }
+            }
+            if ancestor.modal {
+                break;
+            }
+            parent = ancestor.parent;
+        }
+        true
+    }
+
     /// The topmost layout-only node at `at`, whatever realized ancestor
     /// owns it, when it is not the target or one of the target's
     /// descendants. The semantic tree is in the core's paint order, so the
@@ -1516,7 +1554,7 @@ impl Agent {
             let Some((_, frame, error)) = self.layout_only_geometry_in(nodes, node) else {
                 return false;
             };
-            error.is_none() && frame.contains(&at)
+            error.is_none() && self.layout_only_visible_at(nodes, node, frame, at)
         })?;
         if is_descendant_or_same(cover.id, target.id, &parents) {
             None
