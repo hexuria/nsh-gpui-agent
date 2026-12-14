@@ -1511,7 +1511,7 @@ impl Agent {
             let Some(ancestor) = by_id.get(&id).copied() else {
                 break;
             };
-            if ancestor.clipping {
+            if ancestor.clipping || ancestor.scroll {
                 let clip = self.native.bounds(id).or_else(|| {
                     self.layout_only_geometry_in(nodes, ancestor)
                         .map(|(_, bounds, _)| bounds)

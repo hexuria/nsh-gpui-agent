@@ -3035,37 +3035,45 @@ fn unrealized_row_press_is_refused_when_a_layout_only_cover_has_another_realized
 #[test]
 fn a_layout_only_row_clipped_out_of_another_list_is_not_a_cover() {
     // The overlapping row exists in layout, but its list's scroll port begins
-    // below the tap. The clip, not the uncorrected layout rectangle, decides
-    // whether it can cover the visible row.
+    // below the tap. A scroll port clips even when it is not separately marked
+    // `overflow: hidden`; the clip, not the uncorrected layout rectangle,
+    // decides whether the row can cover the visible target.
     let frame = Bounds::new(point(px(10.0), px(40.0)), size(px(80.0), px(20.0)));
-    let mut nodes = sheet_row_nodes(Some(frame));
-    let mut list = semantic_node(7, Some(1), false, SemanticTarget::View);
-    list.clipping = true;
-    list.frame = Some(Bounds::new(
-        point(px(0.0), px(70.0)),
-        size(px(100.0), px(30.0)),
-    ));
-    let mut clipped_row = semantic_node(8, Some(7), false, SemanticTarget::View);
-    clipped_row.frame = Some(frame);
-    nodes.push(list);
-    nodes.push(clipped_row);
-    let (agent, presses, pressed_at) = sheet_row_agent(
-        nodes,
-        Ok(Some(2)),
-        &[
-            (1, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
-            (2, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
-            (
-                7,
-                Bounds::new(point(px(0.0), px(70.0)), size(px(100.0), px(30.0))),
-            ),
-        ],
-    );
+    for scroll_clip in [true, false] {
+        let mut nodes = sheet_row_nodes(Some(frame));
+        let mut list = semantic_node(7, Some(1), false, SemanticTarget::View);
+        list.clipping = !scroll_clip;
+        list.scroll = scroll_clip;
+        list.core_scroll_offset = scroll_clip.then_some(Point::default());
+        list.frame = Some(Bounds::new(
+            point(px(0.0), px(70.0)),
+            size(px(100.0), px(30.0)),
+        ));
+        let mut clipped_row = semantic_node(8, Some(7), false, SemanticTarget::View);
+        clipped_row.frame = Some(frame);
+        nodes.push(list);
+        nodes.push(clipped_row);
+        let (agent, presses, pressed_at) = sheet_row_agent_with(
+            nodes,
+            Ok(Some(2)),
+            &[
+                (1, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+                (2, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+                (
+                    7,
+                    Bounds::new(point(px(0.0), px(70.0)), size(px(100.0), px(30.0))),
+                ),
+            ],
+            true,
+            true,
+            &[(7, Point::default())],
+        );
 
-    agent.press_node(3).unwrap();
+        agent.press_node(3).unwrap();
 
-    assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 1);
-    assert_eq!(*pressed_at.lock().unwrap(), vec![frame.center()]);
+        assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 1);
+        assert_eq!(*pressed_at.lock().unwrap(), vec![frame.center()]);
+    }
 }
 
 #[test]
