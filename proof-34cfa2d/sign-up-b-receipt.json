@@ -1,0 +1,267 @@
+{
+ "v": 1,
+ "fingerprint": "fnv1a64:80e2313904a60209",
+ "session_reused": true,
+ "elapsed_ms": 39370,
+ "screenshots": [
+  {
+   "path": "$HOME/BuwizNsh/evidence/e2e/android-20261214-113128/07-sign-up-b/slice-2-shots/017-s11.png",
+   "ok": true
+  },
+  {
+   "path": "$HOME/BuwizNsh/evidence/e2e/android-20261214-113128/07-sign-up-b/slice-2-shots/027-s18.png",
+   "ok": true
+  },
+  {
+   "path": "$HOME/BuwizNsh/evidence/e2e/android-20261214-113128/07-sign-up-b/slice-2-shots/032-s20.png",
+   "ok": true
+  },
+  {
+   "path": "$HOME/BuwizNsh/evidence/e2e/android-20261214-113128/07-sign-up-b/slice-2-shots/033-s21.png",
+   "ok": true
+  }
+ ],
+ "recipe": "sign-up-phone-android.json",
+ "steps": [
+  {
+   "id": "s1",
+   "ok": true,
+   "elapsed_ms": 41
+  },
+  {
+   "id": "s2",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 873
+  },
+  {
+   "id": "s3",
+   "ok": true,
+   "elapsed_ms": 84
+  },
+  {
+   "id": "s4",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 752
+  },
+  {
+   "id": "s5",
+   "ok": true,
+   "elapsed_ms": 76
+  },
+  {
+   "id": "s5z",
+   "ok": true,
+   "elapsed_ms": 51
+  },
+  {
+   "id": "s6",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 2535
+  },
+  {
+   "id": "s6h",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 998
+  },
+  {
+   "id": "s7",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 3470
+  },
+  {
+   "id": "s7a",
+   "ok": true,
+   "elapsed_ms": 367
+  },
+  {
+   "id": "s7h",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 836
+  },
+  {
+   "id": "s7s",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 1358
+  },
+  {
+   "id": "s8",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 2362
+  },
+  {
+   "id": "s8h",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 767
+  },
+  {
+   "id": "s8e",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 1055
+  },
+  {
+   "id": "s8f",
+   "ok": true,
+   "elapsed_ms": 65
+  },
+  {
+   "id": "s9",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 2926
+  },
+  {
+   "id": "s9a",
+   "ok": true,
+   "elapsed_ms": 1154
+  },
+  {
+   "id": "s9b",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 1049
+  },
+  {
+   "id": "s9bh",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 1442
+  },
+  {
+   "id": "s10",
+   "ok": true,
+   "elapsed_ms": 404
+  },
+  {
+   "id": "s11",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 1709,
+   "screenshot": {
+    "path": "$HOME/BuwizNsh/evidence/e2e/android-20261214-113128/07-sign-up-b/slice-2-shots/017-s11.png",
+    "ok": true
+   }
+  },
+  {
+   "id": "s12",
+   "ok": true,
+   "elapsed_ms": 58
+  },
+  {
+   "id": "s13",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 2297
+  },
+  {
+   "id": "s13a",
+   "ok": true,
+   "elapsed_ms": 1318
+  },
+  {
+   "id": "s13b",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 1065
+  },
+  {
+   "id": "s13bh",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 1241
+  },
+  {
+   "id": "s14",
+   "ok": true,
+   "elapsed_ms": 449
+  },
+  {
+   "id": "s15",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 1500
+  },
+  {
+   "id": "s16",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 1504
+  },
+  {
+   "id": "s17",
+   "ok": true,
+   "elapsed_ms": 53
+  },
+  {
+   "id": "s18",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 1475,
+   "screenshot": {
+    "path": "$HOME/BuwizNsh/evidence/e2e/android-20261214-113128/07-sign-up-b/slice-2-shots/027-s18.png",
+    "ok": true
+   }
+  },
+  {
+   "id": "s19",
+   "ok": true,
+   "elapsed_ms": 43
+  },
+  {
+   "id": "keyboard-enter",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 476
+  },
+  {
+   "id": "s19x",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 1793
+  },
+  {
+   "id": "s19y",
+   "ok": true,
+   "elapsed_ms": 41
+  },
+  {
+   "id": "s20",
+   "ok": true,
+   "delivery_status": "delivered_unverified",
+   "elapsed_ms": 1314,
+   "screenshot": {
+    "path": "$HOME/BuwizNsh/evidence/e2e/android-20261214-113128/07-sign-up-b/slice-2-shots/032-s20.png",
+    "ok": true
+   }
+  },
+  {
+   "id": "s21",
+   "ok": true,
+   "elapsed_ms": 309,
+   "screenshot": {
+    "path": "$HOME/BuwizNsh/evidence/e2e/android-20261214-113128/07-sign-up-b/slice-2-shots/033-s21.png",
+    "ok": true
+   }
+  },
+  {
+   "id": "s22",
+   "ok": true,
+   "elapsed_ms": 41
+  }
+ ],
+ "fingerprints": [
+  "fnv1a64:5bf0c0fee9753310",
+  "fnv1a64:80e2313904a60209"
+ ],
+ "split": true,
+ "ok": true
+}

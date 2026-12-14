@@ -1,0 +1,10 @@
+Android proof build provenance
+app: eBIRForms/eBIRForms b6176fd486e1584ffbfb95b5ed181a919b743006, with only the uncommitted local path override for nsh-gpui-agent
+plug: hexuria/nsh-gpui-agent 34cfa2db500e28429f7e8066341802b1bfca2bd3 (fix/layout-bounds-tap)
+kit: hexuria/nsh 901ad805c25074359b7b6566e8bb9232aa72794f through eBIRForms' uncommitted local path/patch override; the plug Cargo.toml pin is 719b9861a1e5ad38f03cb7a819d74ea0ec6a0fad, and 719b9861..901ad805 touches no Android file
+tool: nsh 0.8.1+hexuria.1 (901ad80)
+cargo: 1.99.0 pinned rustup cargo, kache bypassed shell-locally with empty RUSTC_WRAPPER and CARGO_BUILD_RUSTC_WRAPPER
+target: fresh job-owned CARGO_TARGET_DIR /home/ubuntu/jobs/1262/target-kit34c-v1
+runtime: Android dev/release runtime pin 901ad80, classes.dex sha256 0bb55507bc79dc2d5e9a2c637a03b0498cf716e6c7b306f8f65d0fd860f7a5f0
+mode: emulator-5554, Pixel 7 API 35 AVD, loopback mock accounts over adb reverse, EBIR_TEST_ENV=1 BUWIZ_NO_KEYCHAIN=1 BIR_SFTP_DRY_RUN=1
+receipt note: one step timing in the first sign-up receipt is null because the runner safety redaction collided with that numeric duration; pass/fail, delivery and screenshot fields are unchanged
