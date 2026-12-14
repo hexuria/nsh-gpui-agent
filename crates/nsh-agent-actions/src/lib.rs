@@ -331,7 +331,6 @@ struct TargetGeometry {
 
 #[derive(Clone, Copy)]
 enum LayoutFrameError {
-    Stale(NodeId),
     Unproved(NodeId),
 }
 
@@ -1413,24 +1412,27 @@ impl Agent {
         self.target_geometry_in(node, None)
     }
 
-    /// Whether the core layout frame of a layout-only target can still be
-    /// trusted at the native scroller's current offset. A realized owner
-    /// inside the scroller moves with the same content and its displacement
-    /// already corrects the target; one outside it (or the scroller itself)
-    /// does not, so an offset mismatch makes the layout point stale.
-    fn layout_frame_error(
+    /// The distance a layout-only frame must move because native scrolling
+    /// is ahead of the model's layout frames. Layout positions already have
+    /// the model's core offset subtracted; native content has the native
+    /// offset subtracted, so the correction is core minus native for every
+    /// scroller whose content the target joins. A realized owner inside a
+    /// scroller already carries that scroller's displacement in its own
+    /// native frame, and must not be corrected for it twice.
+    fn layout_scroll_correction(
         &self,
         nodes: &[SemanticNode],
         target: &SemanticNode,
         owner: NodeId,
-    ) -> Option<LayoutFrameError> {
+    ) -> (Point<Points>, Option<LayoutFrameError>) {
         let by_id: std::collections::HashMap<NodeId, &SemanticNode> =
             nodes.iter().map(|node| (node.id, node)).collect();
         let parents = mounted_parents(nodes);
+        let mut correction = Point::default();
         let mut at = target.parent;
         while let Some(id) = at {
             let Some(ancestor) = by_id.get(&id).copied() else {
-                return Some(LayoutFrameError::Unproved(id));
+                return (correction, Some(LayoutFrameError::Unproved(id)));
             };
             if ancestor.scroll {
                 let owner_moves_with_content =
@@ -1439,13 +1441,10 @@ impl Agent {
                     let (Some(core), Some(native)) =
                         (ancestor.core_scroll_offset, self.native.scroll_offset(id))
                     else {
-                        return Some(LayoutFrameError::Unproved(id));
+                        return (correction, Some(LayoutFrameError::Unproved(id)));
                     };
-                    let stale =
-                        (core.x.0 - native.x.0).abs() > 0.5 || (core.y.0 - native.y.0).abs() > 0.5;
-                    if stale {
-                        return Some(LayoutFrameError::Stale(id));
-                    }
+                    correction.x = Points(correction.x.0 + core.x.0 - native.x.0);
+                    correction.y = Points(correction.y.0 + core.y.0 - native.y.0);
                 }
             }
             if ancestor.modal {
@@ -1453,48 +1452,59 @@ impl Agent {
             }
             at = ancestor.parent;
         }
-        None
+        (correction, None)
     }
 
-    /// The nearest semantic ancestor of `node` with a native realization.
-    fn realized_owner(&self, node: &SemanticNode, nodes: &[SemanticNode]) -> Option<NodeId> {
+    /// A layout-only node's bounds translated into native input coordinates
+    /// through its nearest realized ancestor, then corrected for scroll
+    /// offsets the native view has but the model's layout frames do not.
+    fn layout_only_geometry_in(
+        &self,
+        nodes: &[SemanticNode],
+        node: &SemanticNode,
+    ) -> Option<(NodeId, Bounds<Points>, Option<LayoutFrameError>)> {
+        let frame = node.frame?;
         let mut owner = node.parent;
         while let Some(id) = owner {
-            if self.native.bounds(id).is_some() {
-                return Some(id);
+            if let Some(owner_native) = self.native.bounds(id) {
+                // Layout is in the root's logical points. A native modal
+                // window can place that root away from the input window's
+                // origin (Android starts a non-translucent modal below the
+                // status bar). The nearest realized ancestor carries the
+                // same displacement, so it translates the row's layout
+                // bounds into input coordinates without baking in any
+                // platform constant.
+                let owner_frame = nodes.iter().find(|n| n.id == id).and_then(|n| n.frame);
+                let at = owner_frame.map_or(frame.origin, |owner_frame| {
+                    frame.origin
+                        + point(
+                            Points(owner_native.origin.x.0 - owner_frame.origin.x.0),
+                            Points(owner_native.origin.y.0 - owner_frame.origin.y.0),
+                        )
+                });
+                let (correction, error) = self.layout_scroll_correction(nodes, node, id);
+                return Some((id, Bounds::new(at + correction, frame.size), error));
             }
             owner = nodes.iter().find(|n| n.id == id).and_then(|n| n.parent);
         }
         None
     }
 
-    /// The topmost layout-only node at `at` inside the same realized owner,
-    /// when it is not the target or one of the target's descendants. The
-    /// semantic tree is in the core's tree order, so the last containing
-    /// node is the one drawn over earlier rows. `input_bounds` is the
-    /// target's layout frame already translated into input coordinates;
-    /// the same translation puts the other layout-only frames in that
-    /// coordinate space.
+    /// The topmost layout-only node at `at`, whatever realized ancestor
+    /// owns it, when it is not the target or one of the target's
+    /// descendants. The semantic tree is in the core's paint order, so the
+    /// last containing node is the one drawn over earlier nodes; the target
+    /// itself is one of the candidates, which stops the search before nodes
+    /// painted beneath it can be mistaken for covers.
     fn layout_only_cover_at(
         &self,
         nodes: &[SemanticNode],
         target: &SemanticNode,
-        owner: NodeId,
-        input_bounds: Bounds<Points>,
         at: Point<Points>,
     ) -> Option<NodeId> {
-        let target_frame = target.frame?;
-        let delta = point(
-            Points(input_bounds.origin.x.0 - target_frame.origin.x.0),
-            Points(input_bounds.origin.y.0 - target_frame.origin.y.0),
-        );
         let parents = mounted_parents(nodes);
         let cover = nodes.iter().rev().find(|node| {
-            let Some(frame) = node.frame else {
-                return false;
-            };
-            let frame = Bounds::new(frame.origin + delta, frame.size);
-            if !matches!(node.native_target, SemanticTarget::View) || !frame.contains(&at) {
+            if !matches!(node.native_target, SemanticTarget::View) {
                 return false;
             }
             // A realized node is already named by the native hit test; the
@@ -1503,7 +1513,10 @@ impl Agent {
             if self.native.bounds(node.id).is_some() {
                 return false;
             }
-            self.realized_owner(node, nodes) == Some(owner)
+            let Some((_, frame, error)) = self.layout_only_geometry_in(nodes, node) else {
+                return false;
+            };
+            error.is_none() && frame.contains(&at)
         })?;
         if is_descendant_or_same(cover.id, target.id, &parents) {
             None
@@ -1535,7 +1548,6 @@ impl Agent {
                 if !self.require_hit_test || !self.native.supports_layout_only_view_targets() {
                     return None;
                 }
-                let frame = node.frame?;
                 let owned;
                 let nodes = match tree {
                     Some(nodes) => nodes,
@@ -1544,35 +1556,14 @@ impl Agent {
                         &owned
                     }
                 };
-                let mut owner = node.parent;
-                while let Some(id) = owner {
-                    if let Some(owner_native) = self.native.bounds(id) {
-                        // Layout is in the root's logical points. A native
-                        // modal window can place that root away from the
-                        // input window's origin (Android starts a non-
-                        // translucent modal below the status bar). The
-                        // nearest realized ancestor carries the same
-                        // displacement, so it translates the row's layout
-                        // bounds into input coordinates without baking in
-                        // any platform constant.
-                        let owner_frame = nodes.iter().find(|n| n.id == id).and_then(|n| n.frame);
-                        let at = owner_frame.map_or(frame.origin, |owner_frame| {
-                            frame.origin
-                                + point(
-                                    Points(owner_native.origin.x.0 - owner_frame.origin.x.0),
-                                    Points(owner_native.origin.y.0 - owner_frame.origin.y.0),
-                                )
-                        });
-                        return Some(TargetGeometry {
-                            owner: id,
-                            bounds: Bounds::new(at, frame.size),
-                            synthetic: true,
-                            layout_frame_error: self.layout_frame_error(nodes, node, id),
-                        });
-                    }
-                    owner = nodes.iter().find(|n| n.id == id).and_then(|n| n.parent);
-                }
-                None
+                let (owner, bounds, layout_frame_error) =
+                    self.layout_only_geometry_in(nodes, node)?;
+                Some(TargetGeometry {
+                    owner,
+                    bounds,
+                    synthetic: true,
+                    layout_frame_error,
+                })
             }
             SemanticTarget::Canvas { owner, bounds } => {
                 let owner_bounds = self.native.bounds(*owner)?;
@@ -3469,9 +3460,6 @@ impl Agent {
         };
         if let Some(error) = geometry.layout_frame_error {
             let detail = match error {
-                LayoutFrameError::Stale(id) => {
-                    format!("scroll view {id} moved after layout placed it")
-                }
                 LayoutFrameError::Unproved(id) => {
                     format!("scroll view {id}'s native offset is unproven")
                 }
@@ -3521,7 +3509,7 @@ impl Agent {
         let at = self.clear_of_keyboard(visible, at, explicit, selector)?;
         let layout_cover =
             if geometry.synthetic && matches!(target.native_target, SemanticTarget::View) {
-                self.layout_only_cover_at(&nodes, target, native_owner, geometry.bounds, at)
+                self.layout_only_cover_at(&nodes, target, at)
             } else {
                 None
             };

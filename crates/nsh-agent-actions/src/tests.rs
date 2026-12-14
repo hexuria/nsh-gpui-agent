@@ -2933,8 +2933,8 @@ fn scrolled_row_nodes(core_y: f32, realized_content: bool) -> Vec<SemanticNode> 
 }
 
 #[test]
-fn native_scrolled_layout_row_is_refused_instead_of_tapped_at_a_stale_point() {
-    let (agent, presses, _) = sheet_row_agent_with(
+fn native_scrolled_layout_row_is_corrected_before_the_hit_check() {
+    let (agent, presses, pressed_at) = sheet_row_agent_with(
         scrolled_row_nodes(0.0, false),
         Ok(Some(2)),
         &[
@@ -2943,16 +2943,13 @@ fn native_scrolled_layout_row_is_refused_instead_of_tapped_at_a_stale_point() {
         ],
         true,
         true,
-        &[(2, point(px(0.0), px(20.0)))],
+        &[(2, point(px(0.0), px(30.0)))],
     );
 
-    let error = agent.press_node(3).unwrap_err();
+    agent.press_node(3).unwrap();
 
-    assert!(
-        error.contains("scroll view 2 moved after layout placed it"),
-        "{error}"
-    );
-    assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 0);
+    assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 1);
+    assert_eq!(*pressed_at.lock().unwrap(), vec![point(px(50.0), px(20.0))]);
 }
 
 #[test]
@@ -2972,7 +2969,7 @@ fn matching_native_scroll_offset_keeps_the_layout_row_tappable() {
     agent.press_node(3).unwrap();
 
     assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 1);
-    assert_eq!(pressed_at.lock().unwrap().len(), 1);
+    assert_eq!(*pressed_at.lock().unwrap(), vec![point(px(50.0), px(50.0))]);
 }
 
 #[test]
@@ -2981,7 +2978,7 @@ fn a_realized_content_owner_corrects_the_rows_point_while_scroll_positions_match
     // its own native displacement already carries the native scroll offset;
     // that case is not a stale frame. This owner still must be inside the
     // scroller: the scroller itself is not enough.
-    let (agent, presses, _) = sheet_row_agent_with(
+    let (agent, presses, pressed_at) = sheet_row_agent_with(
         scrolled_row_nodes(0.0, true),
         Ok(Some(4)),
         &[
@@ -3000,6 +2997,39 @@ fn a_realized_content_owner_corrects_the_rows_point_while_scroll_positions_match
     agent.press_node(3).unwrap();
 
     assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 1);
+    assert_eq!(*pressed_at.lock().unwrap(), vec![point(px(50.0), px(30.0))]);
+}
+
+#[test]
+fn unrealized_row_press_is_refused_when_a_layout_only_cover_has_another_realized_owner() {
+    // A sheet footer is a layout-only child of the sheet root, not of the
+    // list scroller that owns the row. Its own realized owner translates it;
+    // paint order, not owner identity, decides that it covers the row.
+    let frame = Bounds::new(point(px(10.0), px(40.0)), size(px(80.0), px(20.0)));
+    let mut nodes = sheet_row_nodes(Some(frame));
+    let mut sheet = semantic_node(5, Some(1), false, SemanticTarget::View);
+    sheet.frame = Some(Bounds::new(Point::default(), size(px(100.0), px(100.0))));
+    let mut footer = semantic_node(6, Some(5), false, SemanticTarget::View);
+    footer.frame = Some(Bounds::new(
+        point(px(20.0), px(45.0)),
+        size(px(40.0), px(10.0)),
+    ));
+    nodes.push(sheet);
+    nodes.push(footer);
+    let (agent, presses, _) = sheet_row_agent(
+        nodes,
+        Ok(Some(2)),
+        &[
+            (1, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+            (2, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+            (5, Bounds::new(Point::default(), size(px(100.0), px(100.0)))),
+        ],
+    );
+
+    let error = agent.press_node(3).unwrap_err();
+
+    assert_eq!(error, "occluded_by: 6");
+    assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 0);
 }
 
 #[test]
