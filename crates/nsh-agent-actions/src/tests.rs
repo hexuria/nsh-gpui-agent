@@ -3048,7 +3048,7 @@ fn a_static_layout_only_footer_refuses_without_swiping_the_list() {
     let content_bounds = Bounds::new(point(px(0.0), px(30.0)), size(px(100.0), px(120.0)));
     let full = Bounds::new(Point::default(), size(px(100.0), px(100.0)));
     let root = semantic_node(1, None, false, SemanticTarget::View);
-    let mut list = semantic_node(2, Some(1), false, SemanticTarget::View);
+    let mut list = semantic_node(2, Some(5), false, SemanticTarget::View);
     list.scroll = true;
     list.core_scroll_offset = Some(Point::default());
     list.frame = Some(scroller);
@@ -3063,7 +3063,7 @@ fn a_static_layout_only_footer_refuses_without_swiping_the_list() {
         point(px(20.0), px(45.0)),
         size(px(40.0), px(10.0)),
     ));
-    let nodes = vec![root, list, content, row, sheet, footer];
+    let nodes = vec![root, sheet, list, content, row, footer];
     let mut scrolls = std::collections::HashMap::new();
     scrolls.insert(4, vec![(2, false)]);
     let presses = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -3099,6 +3099,88 @@ fn a_static_layout_only_footer_refuses_without_swiping_the_list() {
             std::env::remove_var("GPUI_AGENT_PRESS_STRICT");
         },
     }
+    GATE_SCROLL_COUNT.with(|count| count.set(0));
+    GATE_SCROLLED.with(|scrolled| scrolled.set(false));
+}
+
+#[test]
+fn a_nested_layout_only_floating_cover_scrolls_clear_before_the_press() {
+    let _strict_env_lock = STRICT_ENV_LOCK.lock().unwrap();
+    let strict_before = std::env::var_os("GPUI_AGENT_PRESS_STRICT");
+    unsafe {
+        std::env::remove_var("GPUI_AGENT_PRESS_STRICT");
+    }
+    GATE_SCROLL_COUNT.with(|count| count.set(0));
+    GATE_SCROLLED.with(|scrolled| scrolled.set(false));
+    GATE_SCROLL_MOVES.with(|moves| moves.set(true));
+    GATE_HIT_AFTER_SCROLL.with(|hit| hit.set(Some(4)));
+    let frame = Bounds::new(point(px(10.0), px(70.0)), size(px(80.0), px(20.0)));
+    let scroller = Bounds::new(point(px(0.0), px(30.0)), size(px(100.0), px(60.0)));
+    let content_bounds = Bounds::new(point(px(0.0), px(30.0)), size(px(100.0), px(120.0)));
+    let full = Bounds::new(Point::default(), size(px(100.0), px(100.0)));
+    let root = semantic_node(1, None, false, SemanticTarget::View);
+    let mut sheet = semantic_node(5, Some(1), false, SemanticTarget::View);
+    sheet.frame = Some(full);
+    let mut list = semantic_node(2, Some(5), false, SemanticTarget::View);
+    list.scroll = true;
+    list.core_scroll_offset = Some(Point::default());
+    list.frame = Some(scroller);
+    let mut content = semantic_node(4, Some(2), false, SemanticTarget::View);
+    content.frame = Some(content_bounds);
+    let mut row = semantic_node(3, Some(4), true, SemanticTarget::View);
+    row.frame = Some(frame);
+    let mut wrapper = semantic_node(10, Some(1), false, SemanticTarget::View);
+    wrapper.frame = Some(full);
+    let mut badge = semantic_node(11, Some(10), false, SemanticTarget::View);
+    badge.frame = Some(Bounds::new(
+        point(px(20.0), px(75.0)),
+        size(px(40.0), px(10.0)),
+    ));
+    let nodes = vec![root, sheet, list, content, row, wrapper, badge];
+    let mut scrolls = std::collections::HashMap::new();
+    scrolls.insert(4, vec![(2, false)]);
+    let presses = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let pressed_at = Arc::new(Mutex::new(Vec::new()));
+    let agent = Agent::requiring_native_hit_test(
+        target_scene_with_scrolls(nodes, scrolls),
+        Box::new(GateNative {
+            windows: None,
+            bounds: [
+                (1, full),
+                (2, scroller),
+                (4, content_bounds),
+                (5, full),
+                (10, full),
+            ]
+            .into(),
+            text_bounds: Default::default(),
+            hit: Ok(Some(4)),
+            hits: Arc::new(Mutex::new(Vec::new())),
+            presses: presses.clone(),
+            pressed_at: pressed_at.clone(),
+            long_presses: Arc::new(Mutex::new(Vec::new())),
+            typed: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            layout_only_targets: true,
+            scroll_offsets: [(2, Point::default())].into(),
+            viewport: size(px(100.0), px(100.0)),
+        }),
+    );
+
+    agent.press_node(3).unwrap();
+
+    assert_eq!(GATE_SCROLL_COUNT.with(std::cell::Cell::get), 1);
+    assert_eq!(presses.load(std::sync::atomic::Ordering::Relaxed), 1);
+    assert_eq!(*pressed_at.lock().unwrap(), vec![point(px(50.0), px(60.0))]);
+    match strict_before {
+        Some(value) => unsafe {
+            std::env::set_var("GPUI_AGENT_PRESS_STRICT", value);
+        },
+        None => unsafe {
+            std::env::remove_var("GPUI_AGENT_PRESS_STRICT");
+        },
+    }
+    GATE_HIT_AFTER_SCROLL.with(|hit| hit.set(None));
+    GATE_SCROLL_MOVES.with(|moves| moves.set(false));
     GATE_SCROLL_COUNT.with(|count| count.set(0));
     GATE_SCROLLED.with(|scrolled| scrolled.set(false));
 }

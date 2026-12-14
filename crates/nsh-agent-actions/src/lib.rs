@@ -1585,11 +1585,13 @@ impl Agent {
     /// Whether a layout-only cover is fixed chrome outside the clearing
     /// scroll's retry policy. The retry remains for a cover inside the
     /// target's scroller, which scrolls with the target, and for one owned
-    /// by the window root, which floats over the content. A cover owned by
-    /// an intermediate realized container — a sheet footer owned by the
-    /// sheet root — is fixed to that container, so the refusal is final
-    /// instead of spending two gestures swiping the list underneath it.
-    /// Realized covers keep the native hit-test retry this predates.
+    /// outside the target's container, which may float while the content
+    /// moves underneath it. The fixed-chrome evidence is narrower: the
+    /// cover's nearest realized owner is an intermediate ancestor of the
+    /// target itself, as a sheet footer is owned by the sheet root that
+    /// also owns the row's list. Then the refusal is final instead of
+    /// spending two gestures swiping the list underneath it. Realized
+    /// covers keep the native hit-test retry this predates.
     fn fixed_layout_only_cover(&self, target_id: NodeId, cover_id: NodeId) -> bool {
         let Ok(nodes) = self.scene.semantic_tree() else {
             return false;
@@ -1622,9 +1624,9 @@ impl Agent {
         let Some((owner, _, _)) = self.layout_only_geometry_in(&nodes, cover) else {
             return false;
         };
-        !by_id
-            .get(&owner)
-            .is_some_and(|owner| owner.parent.is_none())
+        by_id.get(&owner).is_some_and(|owner_node| {
+            owner_node.parent.is_some() && is_descendant_or_same(target.id, owner, &parents)
+        })
     }
 
     fn target_geometry_in(
