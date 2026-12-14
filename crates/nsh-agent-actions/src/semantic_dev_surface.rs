@@ -3,15 +3,20 @@
 
 use crate::screen_data::{ScreenData, ViewData};
 use nsh_core::{
-    AccessibilityRole, EventKind, NodeId, ROOT_ID as ROOT, ViewKind, desktop::MenuRole,
+    AccessibilityRole, EventKind, NodeId, ROOT_ID as ROOT, ViewKind,
+    desktop::MenuRole,
+    geometry::{Bounds, Point, Points},
 };
-use nsh_testing::agent::{Model, RemoteScene};
+use nsh_testing::{
+    LayoutNode, Screen,
+    agent::{Model, RemoteScene},
+};
 
 use crate::{SemanticKeybinding, SemanticNode, SemanticScene, SemanticTarget};
 
 impl SemanticScene for Model {
     fn semantic_tree(&self) -> Result<Vec<SemanticNode>, String> {
-        Ok(self.screen(|screen| nodes(&screen.snapshot())))
+        Ok(self.screen(nodes_live))
     }
 
     fn keybindings(&self) -> Result<Vec<SemanticKeybinding>, String> {
@@ -57,6 +62,11 @@ fn native_hold_receiver(screen: &impl ScreenData, id: NodeId) -> Option<NodeId> 
 
 impl SemanticScene for RemoteScene {
     fn semantic_tree(&self) -> Result<Vec<SemanticNode>, String> {
+        // A remote tree is the web agent's tree. Its rows are DOM-native;
+        // the snapshot's parent-relative frames are enough there, and one
+        // blocking layout round-trip per node would make every web snapshot
+        // and press quadratic in latency. The in-process Android surface
+        // above uses exact `layout_nodes` frames instead.
         Ok(nodes(&self.screen_snapshot()?))
     }
 
@@ -300,7 +310,94 @@ impl HiddenOwners {
     }
 }
 
+/// `id`'s frame in window points. Mounted frames are parent-relative;
+/// a modal's frame starts at the window origin rather than inside its
+/// logical parent.
+fn window_frame(
+    screen: &impl ScreenData,
+    id: NodeId,
+) -> Option<Bounds<nsh_core::geometry::Points>> {
+    let view = screen.mounted(id)?;
+    let mut frame = view.frame();
+    if view.kind() == Some(ViewKind::Modal) {
+        return Some(frame);
+    }
+    let mut parent = view.parent();
+    while let Some(id) = parent {
+        let Some(parent_view) = screen.mounted(id) else {
+            break;
+        };
+        frame = Bounds::new(frame.origin + parent_view.frame().origin, frame.size);
+        if parent_view.kind() == Some(ViewKind::Modal) {
+            break;
+        }
+        parent = parent_view.parent();
+    }
+    Some(frame)
+}
+
+/// The offset `layout_nodes` subtracted for scroll view `id`, derived from
+/// a direct child's parent-relative frame and its exact root-relative frame:
+/// `exact(child) = exact(scroll) + local(child) - offset`. Keeping it beside
+/// the snapshot lets the agent compare the core's frame with the native
+/// scroller at dispatch time.
+fn core_scroll_offset(
+    screen: &impl ScreenData,
+    id: NodeId,
+    frames: &std::collections::HashMap<NodeId, Bounds<nsh_core::geometry::Points>>,
+) -> Option<Point<Points>> {
+    let scroll = frames.get(&id)?;
+    let mut offset = None;
+    for child in screen.children(id) {
+        let Some(view) = screen.mounted(*child) else {
+            continue;
+        };
+        if view.kind() == Some(ViewKind::Modal) {
+            continue;
+        }
+        let Some(exact) = frames.get(child) else {
+            continue;
+        };
+        let local = view.frame().origin;
+        let child_offset = Point::new(
+            Points(scroll.origin.x.0 + local.x.0 - exact.origin.x.0),
+            Points(scroll.origin.y.0 + local.y.0 - exact.origin.y.0),
+        );
+        if let Some(first) = offset {
+            let first: Point<Points> = first;
+            // A sticky child does not move with the rows: when two direct
+            // children imply different offsets the layout does not prove
+            // either one, and a layout-only target in the scroller is
+            // refused rather than trusted.
+            if (first.x.0 - child_offset.x.0).abs() > 0.5
+                || (first.y.0 - child_offset.y.0).abs() > 0.5
+            {
+                return None;
+            }
+        } else {
+            offset = Some(child_offset);
+        }
+    }
+    offset
+}
+
+fn nodes_live(screen: &Screen) -> Vec<SemanticNode> {
+    let frames: std::collections::HashMap<NodeId, Bounds<nsh_core::geometry::Points>> = screen
+        .layout_nodes()
+        .into_iter()
+        .map(|node: LayoutNode| (node.id, node.bounds))
+        .collect();
+    nodes_with_frames(screen, Some(&frames))
+}
+
 pub(crate) fn nodes(screen: &impl ScreenData) -> Vec<SemanticNode> {
+    nodes_with_frames(screen, None)
+}
+
+fn nodes_with_frames(
+    screen: &impl ScreenData,
+    frames: Option<&std::collections::HashMap<NodeId, Bounds<nsh_core::geometry::Points>>>,
+) -> Vec<SemanticNode> {
     let mut nodes: Vec<SemanticNode> = Vec::new();
     // Where each node is in `nodes`, for the hidden views under it.
     let mut at = std::collections::HashMap::new();
@@ -417,6 +514,14 @@ pub(crate) fn nodes(screen: &impl ScreenData) -> Vec<SemanticNode> {
             touch: view.listens(EventKind::Touch),
             context_menu: view.listens(EventKind::ContextMenu),
             states,
+            frame: frames
+                .and_then(|frames| frames.get(&id).copied())
+                .or_else(|| window_frame(screen, id)),
+            core_scroll_offset: if view.scrolls() {
+                frames.and_then(|frames| core_scroll_offset(screen, id, frames))
+            } else {
+                None
+            },
             native_target: if view.canvas_node() {
                 view.parent()
                     .map_or_else(SemanticTarget::default, |owner| SemanticTarget::Canvas {
@@ -569,6 +674,87 @@ mod tests {
     }
 
     #[test]
+    fn semantic_frames_are_window_points_through_two_nested_offsets() {
+        let frame = |x, y, width, height| {
+            Bounds::new(
+                Point::new(Points(x), Points(y)),
+                Size::new(Points(width), Points(height)),
+            )
+        };
+        let mut screen = Screen::default();
+        screen.apply(&batch(vec![
+            create(2, ViewKind::View),
+            insert(1, 2),
+            MountItem::Frame {
+                id: 2,
+                frame: frame(10.0, 20.0, 90.0, 90.0),
+            },
+            create(3, ViewKind::View),
+            insert(2, 3),
+            MountItem::Frame {
+                id: 3,
+                frame: frame(30.0, 5.0, 60.0, 60.0),
+            },
+            create(4, ViewKind::View),
+            insert(3, 4),
+            MountItem::Frame {
+                id: 4,
+                frame: frame(7.0, 11.0, 20.0, 10.0),
+            },
+        ]));
+
+        for tree in [nodes_live(&screen), nodes(&screen.snapshot())] {
+            let row = tree.iter().find(|node| node.id == 4).unwrap();
+            assert_eq!(row.frame, Some(frame(47.0, 36.0, 20.0, 10.0)));
+        }
+    }
+
+    #[test]
+    fn live_semantic_frames_follow_scroll_offsets() {
+        let frame = |x, y, width, height| {
+            Bounds::new(
+                Point::new(Points(x), Points(y)),
+                Size::new(Points(width), Points(height)),
+            )
+        };
+        let mut screen = Screen::default();
+        screen.apply(&batch(vec![
+            create(2, ViewKind::Scroll),
+            insert(1, 2),
+            MountItem::Frame {
+                id: 2,
+                frame: frame(10.0, 20.0, 90.0, 90.0),
+            },
+            create(3, ViewKind::View),
+            insert(2, 3),
+            MountItem::Frame {
+                id: 3,
+                frame: frame(30.0, 5.0, 60.0, 60.0),
+            },
+            create(4, ViewKind::View),
+            insert(3, 4),
+            MountItem::Frame {
+                id: 4,
+                frame: frame(7.0, 11.0, 20.0, 10.0),
+            },
+            MountItem::ScrollBy {
+                id: 2,
+                dx: Points::ZERO,
+                dy: Points(15.0),
+            },
+        ]));
+
+        let nodes = nodes_live(&screen);
+        let row = nodes.iter().find(|node| node.id == 4).unwrap();
+        assert_eq!(row.frame, Some(frame(47.0, 21.0, 20.0, 10.0)));
+        let scroll = nodes.iter().find(|node| node.id == 2).unwrap();
+        assert_eq!(
+            scroll.core_scroll_offset,
+            Some(Point::new(Points(0.0), Points(15.0)))
+        );
+    }
+
+    #[test]
     fn remote_snapshots_match_local_semantics_and_propagate_bad_replies() {
         let mut screen = Screen::default();
         let mut events = EventMask::default();
@@ -600,23 +786,47 @@ mod tests {
                 count: 0,
             },
         ]));
-        let expected = nodes(&screen);
+        let expected = nodes_live(&screen);
+        let layouts: std::collections::HashMap<String, serde_json::Value> = screen
+            .layout_nodes()
+            .into_iter()
+            .map(|node| {
+                (
+                    format!("view:{}", node.id),
+                    serde_json::json!({
+                        "x": node.bounds.origin.x.0,
+                        "y": node.bounds.origin.y.0,
+                        "width": node.bounds.size.width.0,
+                        "height": node.bounds.size.height.0,
+                        "hidden": node.hidden,
+                        "clipped": false,
+                    }),
+                )
+            })
+            .collect();
         let snapshot = screen.snapshot();
         let wire = serde_json::to_value(snapshot).unwrap();
-        let remote = RemoteScene::new(move |step| {
-            assert_eq!(
-                step,
-                nsh_dev::protocol::TestStep::Scene {
-                    query: nsh_dev::protocol::SceneQuery::ScreenSnapshot
-                }
-            );
-            Ok(wire.clone())
+        let remote = RemoteScene::new(move |step| match step {
+            nsh_dev::protocol::TestStep::Scene {
+                query: nsh_dev::protocol::SceneQuery::ScreenSnapshot,
+            } => Ok(wire.clone()),
+            nsh_dev::protocol::TestStep::Layout { selector } => Ok(layouts
+                .get(&selector)
+                .cloned()
+                .unwrap_or(serde_json::Value::Null)),
+            other => panic!("unexpected scene query: {other:?}"),
         });
         assert_eq!(remote.semantic_tree().unwrap(), expected);
         assert!(remote.long_press_disabled(3).unwrap());
         assert!(remote.keybindings().unwrap().is_empty());
-        let empty =
-            RemoteScene::new(|_| Ok(serde_json::to_value(Screen::default().snapshot()).unwrap()));
+        let empty_wire = serde_json::to_value(Screen::default().snapshot()).unwrap();
+        let empty = RemoteScene::new(move |step| match step {
+            nsh_dev::protocol::TestStep::Scene {
+                query: nsh_dev::protocol::SceneQuery::ScreenSnapshot,
+            } => Ok(empty_wire.clone()),
+            nsh_dev::protocol::TestStep::Layout { .. } => Ok(serde_json::Value::Null),
+            other => panic!("unexpected empty scene query: {other:?}"),
+        });
         assert_eq!(empty.semantic_tree().unwrap(), nodes(&Screen::default()));
         let bad = RemoteScene::new(|_| Ok(serde_json::json!({})));
         assert!(bad.semantic_tree().is_err());

@@ -392,6 +392,35 @@ impl StrictNative for AndroidStrictNative {
         true
     }
 
+    fn supports_layout_only_view_targets(&self) -> bool {
+        true
+    }
+
+    fn scroll_offset(&self, id: NodeId) -> Option<Point<Points>> {
+        let values: Option<Vec<f32>> = self.call(|env, class, view| {
+            let array = env
+                .call_static_method(
+                    class,
+                    "scrollOffset",
+                    "(Landroid/view/View;I)[F",
+                    &[JValue::Object(view), JValue::Int(id as i32)],
+                )?
+                .l()?;
+            if array.is_null() {
+                return Ok(None);
+            }
+            let array = JFloatArray::from(array);
+            let len = env.get_array_length(&array)? as usize;
+            if len < 2 {
+                return Ok(None);
+            }
+            let mut out = vec![0.0; 2];
+            env.get_float_array_region(&array, 0, &mut out)?;
+            Ok(Some(out))
+        });
+        values.map(|values| Point::new(Points(values[0]), Points(values[1])))
+    }
+
     fn available(&self) -> bool {
         self.alive.load(Ordering::Acquire)
     }

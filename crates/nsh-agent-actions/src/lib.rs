@@ -146,6 +146,19 @@ pub struct SemanticNode {
     pub context_menu: bool,
     /// The node's accessibility states.
     pub states: Vec<String>,
+    /// Where layout placed the view, in the root layout's points, whether
+    /// or not a native view realizes it. Android virtualizes the rows of a
+    /// sheet's list: a row in layout but not yet realized is tappable by
+    /// these bounds after they are translated into the input window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame: Option<Bounds<Points>>,
+    /// The core's offset for this scroll view when `frame` was read.
+    /// Android compares it with the native scroller before trusting a
+    /// layout-only row's frame: the core's frame can otherwise be the one
+    /// before a native fling or before a core-issued scroll reaches the
+    /// native view.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core_scroll_offset: Option<Point<Points>>,
     /// The native view or precise native region represented by this node.
     #[serde(default)]
     pub native_target: SemanticTarget,
@@ -313,6 +326,12 @@ struct TargetGeometry {
     owner: NodeId,
     bounds: Bounds<Points>,
     synthetic: bool,
+    layout_frame_error: Option<LayoutFrameError>,
+}
+
+#[derive(Clone, Copy)]
+enum LayoutFrameError {
+    Unproved(NodeId),
 }
 
 /// What a targeted input had selected before a copy or cut, when the platform
@@ -463,6 +482,22 @@ pub trait StrictNative: Native {
     /// would land on the keyboard, not on the app, and is refused.
     fn keyboard_frame(&self) -> Result<Option<Bounds<Points>>, String> {
         Ok(None)
+    }
+
+    /// Whether this platform is the one whose virtualized list rows the
+    /// agent may press by layout frames when no native view realizes them.
+    /// Only Android has that virtualization and the end-to-end proof; every
+    /// other platform keeps the native-view refusal.
+    fn supports_layout_only_view_targets(&self) -> bool {
+        false
+    }
+
+    /// The native content offset of scroll view `id`, in points. `None`
+    /// means the platform cannot prove it, so a layout-only target inside
+    /// that scroller is refused rather than tapped at a stale layout point.
+    fn scroll_offset(&self, id: NodeId) -> Option<Point<Points>> {
+        let _ = id;
+        None
     }
 
     /// Shows or hides the software keyboard.
@@ -1244,6 +1279,18 @@ impl Agent {
         self.target_geometry(node).map(|geometry| geometry.bounds)
     }
 
+    /// Current native bounds for `node` with its whole semantic tree already
+    /// at hand: looking up an unrealized view's realized owner walks `nodes`
+    /// rather than rebuilding the tree once per row.
+    pub fn node_native_bounds_in(
+        &self,
+        node: &SemanticNode,
+        nodes: &[SemanticNode],
+    ) -> Option<Bounds<Points>> {
+        self.target_geometry_in(node, Some(nodes))
+            .map(|geometry| geometry.bounds)
+    }
+
     /// Current native viewport.
     pub fn native_viewport(&self) -> Size<Points> {
         self.native.viewport()
@@ -1362,18 +1409,273 @@ impl Agent {
     }
 
     fn target_geometry(&self, node: &SemanticNode) -> Option<TargetGeometry> {
+        self.target_geometry_in(node, None)
+    }
+
+    /// The distance a layout-only frame must move because native scrolling
+    /// is ahead of the model's layout frames. Layout positions already have
+    /// the model's core offset subtracted; native content has the native
+    /// offset subtracted, so the correction is core minus native for every
+    /// scroller whose content the target joins. A realized owner inside a
+    /// scroller already carries that scroller's displacement in its own
+    /// native frame, and must not be corrected for it twice.
+    fn layout_scroll_correction(
+        &self,
+        nodes: &[SemanticNode],
+        target: &SemanticNode,
+        owner: NodeId,
+    ) -> (Point<Points>, Option<LayoutFrameError>) {
+        let by_id: std::collections::HashMap<NodeId, &SemanticNode> =
+            nodes.iter().map(|node| (node.id, node)).collect();
+        let parents = mounted_parents(nodes);
+        let mut correction = Point::default();
+        let mut at = target.parent;
+        while let Some(id) = at {
+            let Some(ancestor) = by_id.get(&id).copied() else {
+                return (correction, Some(LayoutFrameError::Unproved(id)));
+            };
+            if ancestor.scroll {
+                let owner_moves_with_content =
+                    owner != id && is_descendant_or_same(owner, id, &parents);
+                if !owner_moves_with_content {
+                    let (Some(core), Some(native)) =
+                        (ancestor.core_scroll_offset, self.native.scroll_offset(id))
+                    else {
+                        return (correction, Some(LayoutFrameError::Unproved(id)));
+                    };
+                    correction.x = Points(correction.x.0 + core.x.0 - native.x.0);
+                    correction.y = Points(correction.y.0 + core.y.0 - native.y.0);
+                }
+            }
+            if ancestor.modal {
+                break;
+            }
+            at = ancestor.parent;
+        }
+        (correction, None)
+    }
+
+    /// A layout-only node's bounds translated into native input coordinates
+    /// through its nearest realized ancestor, then corrected for scroll
+    /// offsets the native view has but the model's layout frames do not.
+    fn layout_only_geometry_in(
+        &self,
+        nodes: &[SemanticNode],
+        node: &SemanticNode,
+    ) -> Option<(NodeId, Bounds<Points>, Option<LayoutFrameError>)> {
+        let frame = node.frame?;
+        let mut owner = node.parent;
+        while let Some(id) = owner {
+            if let Some(owner_native) = self.native.bounds(id) {
+                // Layout is in the root's logical points. A native modal
+                // window can place that root away from the input window's
+                // origin (Android starts a non-translucent modal below the
+                // status bar). The nearest realized ancestor carries the
+                // same displacement, so it translates the row's layout
+                // bounds into input coordinates without baking in any
+                // platform constant.
+                let owner_frame = nodes.iter().find(|n| n.id == id).and_then(|n| n.frame);
+                let at = owner_frame.map_or(frame.origin, |owner_frame| {
+                    frame.origin
+                        + point(
+                            Points(owner_native.origin.x.0 - owner_frame.origin.x.0),
+                            Points(owner_native.origin.y.0 - owner_frame.origin.y.0),
+                        )
+                });
+                let (correction, error) = self.layout_scroll_correction(nodes, node, id);
+                return Some((id, Bounds::new(at + correction, frame.size), error));
+            }
+            owner = nodes.iter().find(|n| n.id == id).and_then(|n| n.parent);
+        }
+        None
+    }
+
+    /// `visible` after the clips of a layout-only node's ancestors. A row
+    /// can remain in layout outside its list's visible scroll port; its
+    /// uncorrected frame may overlap the input window, but the clip means
+    /// it is not painted there. A target requires every clip to be proven;
+    /// a possible cover only needs a proven clip not to exclude it, since
+    /// treating an unknown clip as empty could hide a real cover.
+    fn layout_only_visible_bounds_in(
+        &self,
+        nodes: &[SemanticNode],
+        node: &SemanticNode,
+        mut visible: Bounds<Points>,
+        require_proven_clips: bool,
+    ) -> Option<Bounds<Points>> {
+        let by_id: std::collections::HashMap<NodeId, &SemanticNode> =
+            nodes.iter().map(|node| (node.id, node)).collect();
+        let mut parent = node.parent;
+        while let Some(id) = parent {
+            let Some(ancestor) = by_id.get(&id).copied() else {
+                break;
+            };
+            if ancestor.clipping || ancestor.scroll {
+                let clip = if let Some(clip) = self.native.bounds(id) {
+                    Some(clip)
+                } else {
+                    match self.layout_only_geometry_in(nodes, ancestor) {
+                        Some((_, clip, None)) => Some(clip),
+                        _ if require_proven_clips => return None,
+                        _ => None,
+                    }
+                };
+                if let Some(clip) = clip {
+                    visible = intersection(visible, clip)?;
+                }
+            }
+            if ancestor.modal {
+                break;
+            }
+            parent = ancestor.parent;
+        }
+        Some(visible)
+    }
+
+    /// Whether a layout-only frame is visible at `at` after the clips of
+    /// its ancestors.
+    fn layout_only_visible_at(
+        &self,
+        nodes: &[SemanticNode],
+        node: &SemanticNode,
+        frame: Bounds<Points>,
+        at: Point<Points>,
+    ) -> bool {
+        frame.contains(&at)
+            && self
+                .layout_only_visible_bounds_in(nodes, node, frame, false)
+                .is_some_and(|visible| visible.contains(&at))
+    }
+
+    /// The topmost layout-only node at `at`, whatever realized ancestor
+    /// owns it, when it is not the target or one of the target's
+    /// descendants. The semantic tree is in the core's paint order, so the
+    /// last containing node is the one drawn over earlier nodes; the target
+    /// itself is one of the candidates, which stops the search before nodes
+    /// painted beneath it can be mistaken for covers.
+    fn layout_only_cover_at(
+        &self,
+        nodes: &[SemanticNode],
+        target: &SemanticNode,
+        at: Point<Points>,
+    ) -> Option<NodeId> {
+        let parents = mounted_parents(nodes);
+        let cover = nodes.iter().rev().find(|node| {
+            if !matches!(node.native_target, SemanticTarget::View) {
+                return false;
+            }
+            // A realized node is already named by the native hit test; the
+            // gap native hit testing cannot see is a node still present in
+            // layout alone.
+            if self.native.bounds(node.id).is_some() {
+                return false;
+            }
+            let Some((_, frame, error)) = self.layout_only_geometry_in(nodes, node) else {
+                return false;
+            };
+            error.is_none() && self.layout_only_visible_at(nodes, node, frame, at)
+        })?;
+        if is_descendant_or_same(cover.id, target.id, &parents) {
+            None
+        } else {
+            Some(cover.id)
+        }
+    }
+
+    /// Whether a layout-only cover is fixed chrome outside the clearing
+    /// scroll's retry policy. The retry remains for a cover inside the
+    /// target's scroller, which scrolls with the target, and for one owned
+    /// outside the target's container, which may float while the content
+    /// moves underneath it. The fixed-chrome evidence is narrower: the
+    /// cover's nearest realized owner is an intermediate ancestor of the
+    /// target itself, as a sheet footer is owned by the sheet root that
+    /// also owns the row's list. Then the refusal is final instead of
+    /// spending two gestures swiping the list underneath it. Realized
+    /// covers keep the native hit-test retry this predates.
+    fn fixed_layout_only_cover(&self, target_id: NodeId, cover_id: NodeId) -> bool {
+        let Ok(nodes) = self.scene.semantic_tree() else {
+            return false;
+        };
+        let by_id: std::collections::HashMap<NodeId, &SemanticNode> =
+            nodes.iter().map(|node| (node.id, node)).collect();
+        let (Some(target), Some(cover)) = (
+            by_id.get(&target_id).copied(),
+            by_id.get(&cover_id).copied(),
+        ) else {
+            return false;
+        };
+        if self.native.bounds(cover.id).is_some() {
+            return false;
+        }
+        let parents = mounted_parents(&nodes);
+        let mut at = target.parent;
+        while let Some(id) = at {
+            let Some(ancestor) = by_id.get(&id).copied() else {
+                break;
+            };
+            if ancestor.scroll && is_descendant_or_same(cover.id, id, &parents) {
+                return false;
+            }
+            if ancestor.modal {
+                break;
+            }
+            at = ancestor.parent;
+        }
+        let Some((owner, _, _)) = self.layout_only_geometry_in(&nodes, cover) else {
+            return false;
+        };
+        by_id.get(&owner).is_some_and(|owner_node| {
+            owner_node.parent.is_some() && is_descendant_or_same(target.id, owner, &parents)
+        })
+    }
+
+    fn target_geometry_in(
+        &self,
+        node: &SemanticNode,
+        tree: Option<&[SemanticNode]>,
+    ) -> Option<TargetGeometry> {
         match &node.native_target {
-            SemanticTarget::View => Some(TargetGeometry {
-                owner: node.id,
-                bounds: self.native.bounds(node.id)?,
-                synthetic: false,
-            }),
+            SemanticTarget::View => {
+                if let Some(bounds) = self.native.bounds(node.id) {
+                    return Some(TargetGeometry {
+                        owner: node.id,
+                        bounds,
+                        synthetic: false,
+                        layout_frame_error: None,
+                    });
+                }
+                // A view in layout without a native realization is tappable
+                // by layout bounds only on Android, whose virtualized sheet
+                // rows and input path are the proven case. Everywhere else
+                // the absence of the native view remains the refusal, and
+                // non-strict input never takes this extra dispatch path.
+                if !self.require_hit_test || !self.native.supports_layout_only_view_targets() {
+                    return None;
+                }
+                let owned;
+                let nodes = match tree {
+                    Some(nodes) => nodes,
+                    None => {
+                        owned = self.scene.semantic_tree().ok()?;
+                        &owned
+                    }
+                };
+                let (owner, bounds, layout_frame_error) =
+                    self.layout_only_geometry_in(nodes, node)?;
+                Some(TargetGeometry {
+                    owner,
+                    bounds,
+                    synthetic: true,
+                    layout_frame_error,
+                })
+            }
             SemanticTarget::Canvas { owner, bounds } => {
                 let owner_bounds = self.native.bounds(*owner)?;
                 Some(TargetGeometry {
                     owner: *owner,
                     bounds: Bounds::new(owner_bounds.origin + bounds.origin, bounds.size),
                     synthetic: true,
+                    layout_frame_error: None,
                 })
             }
             SemanticTarget::Text { owner, start, end } => Some(TargetGeometry {
@@ -1383,6 +1685,7 @@ impl Agent {
                     .text_bounds(*owner, *start, *end)
                     .filter(|b| !b.is_empty())?,
                 synthetic: true,
+                layout_frame_error: None,
             }),
         }
     }
@@ -1403,7 +1706,35 @@ impl Agent {
     ) -> Result<Point<Points>, String> {
         self.target_node_window(node.id)?;
         match &node.native_target {
-            SemanticTarget::View => self.scroll_into_view(node.id, selector),
+            SemanticTarget::View if self.native.bounds(node.id).is_some() => {
+                self.scroll_into_view(node.id, selector)
+            }
+            SemanticTarget::View => {
+                // No native view realizes the node (Android virtualizes a
+                // sheet list's rows): the tap goes by the layout bounds,
+                // which must already be inside the window — there is no
+                // native view to scroll into view by.
+                let no_native = || {
+                    format!(
+                        "`{selector}` is offscreen (it has no native view); {}",
+                        self.on_screen()
+                    )
+                };
+                if node.frame.is_none() {
+                    return Err(no_native());
+                }
+                let nodes = self.scene.semantic_tree().map_err(|_| no_native())?;
+                let geometry = self
+                    .target_geometry_in(node, Some(&nodes))
+                    .ok_or_else(no_native)?;
+                let window = Bounds::new(Point::default(), self.native.viewport());
+                let visible = intersection(window, geometry.bounds)
+                    .and_then(|visible| {
+                        self.layout_only_visible_bounds_in(&nodes, node, visible, true)
+                    })
+                    .ok_or_else(|| format!("`{selector}` is offscreen"))?;
+                Ok(visible.center())
+            }
             SemanticTarget::Canvas { owner, bounds } => {
                 self.scroll_point_into_view(*owner, selector, Some(bounds.center()))?;
                 self.target_geometry(node)
@@ -3131,8 +3462,11 @@ impl Agent {
                     {
                         return Err(after_scrolls(error, scrolled));
                     }
-                    let moved = match self.scroll_towards_middle(native_owner, occluder_of(&error))
-                    {
+                    let occluder = occluder_of(&error);
+                    if occluder.is_some_and(|cover| self.fixed_layout_only_cover(id, cover)) {
+                        return Err(after_scrolls(error, scrolled));
+                    }
+                    let moved = match self.scroll_towards_middle(native_owner, occluder) {
                         Ok(moved) => moved,
                         Err(scroll_error) => return Err(after_scrolls(scroll_error, scrolled)),
                     };
@@ -3224,6 +3558,7 @@ impl Agent {
                     .bounds(native_owner)
                     .ok_or_else(|| format!("`{selector}` is offscreen (no native bounds)"))?,
                 synthetic: false,
+                layout_frame_error: None,
             },
             _ if matches!(target.native_target, SemanticTarget::View) => TargetGeometry {
                 owner: native_owner,
@@ -3232,9 +3567,18 @@ impl Agent {
                     .bounds(native_owner)
                     .ok_or_else(|| format!("`{selector}` is offscreen (no native bounds)"))?,
                 synthetic: false,
+                layout_frame_error: None,
             },
             _ => return Err(format!("`{selector}` is offscreen (no native bounds)")),
         };
+        if let Some(error) = geometry.layout_frame_error {
+            let detail = match error {
+                LayoutFrameError::Unproved(id) => {
+                    format!("scroll view {id}'s native offset is unproven")
+                }
+            };
+            return Err(format!("`{selector}` is offscreen ({detail})"));
+        }
         if geometry.synthetic && !geometry.bounds.contains(&fallback) {
             return Err(format!("`{selector}` is offscreen"));
         }
@@ -3276,6 +3620,15 @@ impl Agent {
             visible.center()
         };
         let at = self.clear_of_keyboard(visible, at, explicit, selector)?;
+        let layout_cover =
+            if geometry.synthetic && matches!(target.native_target, SemanticTarget::View) {
+                self.layout_only_cover_at(&nodes, target, at)
+            } else {
+                None
+            };
+        if let Some(cover) = layout_cover {
+            return Err(format!("occluded_by: {cover}"));
+        }
         let parents = mounted_parents(&nodes);
         // A gesture on a hidden view that handles it itself goes to that
         // hidden view, not to the target. A hold's release still delivers a
@@ -3381,6 +3734,18 @@ impl Agent {
                         // (a link span, a canvas) is the receiver under its
                         // owner view's hit, and decorative views (no press
                         // receiver of their own) under the target still count.
+                        ActionProof::Primary(_)
+                            if matches!(target.native_target, SemanticTarget::View)
+                                && geometry.synthetic =>
+                        {
+                            // The target has no native view (a sheet row in
+                            // layout only): no hit can name it. The owner's
+                            // own native view answering at the row's point
+                            // proves nothing covers the row; a hit in the
+                            // row's own subtree is the row. A sibling inside
+                            // the owner covers it and is refused.
+                            hit == geometry.owner || is_descendant_or_same(hit, target.id, &parents)
+                        }
                         ActionProof::Primary(expected) => {
                             match self.press_receiver(
                                 &nodes,
@@ -3625,6 +3990,20 @@ impl Agent {
             let at = local.map_or(bounds.center(), |p| bounds.origin + p);
             let viewport = self.native.viewport();
             let window = Bounds::new(Point::new(Points(0.0), Points(0.0)), viewport);
+            // Strict mode proves the point by a native hit-test before any
+            // input goes out. A target already visible inside every scroll
+            // view around it therefore does not take a corrective gesture
+            // merely because it is near an edge: on a transient sheet that
+            // gesture can drag the sheet or unrealize the row before the
+            // press it was meant to prepare.
+            let inside_scrollers = scrollers.iter().all(|&(scroller, _)| {
+                self.native
+                    .bounds(scroller)
+                    .is_some_and(|bounds| bounds.contains(&at))
+            });
+            if self.require_hit_test && window.contains(&at) && inside_scrollers {
+                return Ok((at, before.is_some()));
+            }
             if let Some(b) = before
                 && (b.x.0 - at.x.0).abs() < 1.0
                 && (b.y.0 - at.y.0).abs() < 1.0

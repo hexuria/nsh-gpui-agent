@@ -169,6 +169,30 @@ public final class AgentBridge {
         return onMain(() -> new float[] {host.getWidth(), host.getHeight()});
     }
 
+    /**
+     * Scroll node {@code id}'s native content offset, in dp. The kit's
+     * ScrollBox is an outer frame whose platform ScrollView is child zero;
+     * the outer view itself never scrolls.
+     */
+    public static float[] scrollOffset(View host, int id) {
+        return onMain(() -> {
+            View view = (View) views(host).get(id);
+            if (view == null) return null;
+            float x = view.getScrollX();
+            float y = view.getScrollY();
+            if (view instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) view;
+                if (group.getChildCount() > 0) {
+                    View scroller = group.getChildAt(0);
+                    x = scroller.getScrollX();
+                    y = scroller.getScrollY();
+                }
+            }
+            float density = view.getResources().getDisplayMetrics().density;
+            return new float[] {x / density, y / density};
+        });
+    }
+
     /** Focuses input node {@code id}. */
     public static boolean focusNode(View host, int id) {
         return onMain(() -> {
