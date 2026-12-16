@@ -37,7 +37,7 @@ nsh-cli = { git = "https://github.com/hexuria/nsh", rev = "719b9861a1e5ad38f03cb
 objc2 = "0.6.5"
 objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "UIApplication", "UIGeometry", "UIKeyboardLayoutGuide", "UILayoutGuide", "UIPasteboard", "UIResponder", "UITrackingLayoutGuide", "UIView", "UIWindow"] }
 nsh-platform-linux = { git = "https://github.com/hexuria/nsh", rev = "719b9861a1e5ad38f03cb7a819d74ea0ec6a0fad", features = ["dev"] }
-nsh-linux-host = { git = "https://github.com/hexuria/nsh", rev = "719b9861a1e5ad38f03cb7a819d74ea0ec6a0fad" }
+nsh-linux-host = { git = "https://github.com/hexuria/nsh", rev = "719b9861a1e5ad38f03cb7a819d74ea0ec6a0fad", default-features = false }
 nsh-platform-windows = { git = "https://github.com/hexuria/nsh", rev = "719b9861a1e5ad38f03cb7a819d74ea0ec6a0fad", features = ["dev"] }
 nsh-windows-host = { git = "https://github.com/hexuria/nsh", rev = "719b9861a1e5ad38f03cb7a819d74ea0ec6a0fad" }
 nsh-platform-android = { git = "https://github.com/hexuria/nsh", rev = "719b9861a1e5ad38f03cb7a819d74ea0ec6a0fad", default-features = false }
