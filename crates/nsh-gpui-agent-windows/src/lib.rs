@@ -928,6 +928,7 @@ mod agent_menu_tests {
         MenuItem::Action(MenuAction {
             id,
             label: label.into(),
+            subtitle: None,
             shortcut: None,
             enabled,
             checked: None,
