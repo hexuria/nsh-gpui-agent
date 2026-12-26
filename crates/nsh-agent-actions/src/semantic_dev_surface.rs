@@ -220,6 +220,7 @@ fn semantic_role(role: AccessibilityRole, kind: Option<ViewKind>, pressable: boo
         AccessibilityRole::Header => "header",
         AccessibilityRole::Summary => "summary",
         AccessibilityRole::Alert => "alert",
+        AccessibilityRole::Status => "status",
         AccessibilityRole::Checkbox => "checkbox",
         AccessibilityRole::Combobox => "combobox",
         AccessibilityRole::Menu => "menu",
@@ -858,6 +859,7 @@ mod tests {
         let action = MenuItem::Action(MenuAction {
             id: 9,
             label: String::new(),
+            subtitle: None,
             shortcut: Some(Shortcut::parse("ctrl+s", false).unwrap()),
             enabled: true,
             checked: None,
@@ -896,6 +898,7 @@ mod tests {
             MenuItem::Action(MenuAction {
                 id,
                 label: label.into(),
+                subtitle: None,
                 shortcut: Some(Shortcut::parse(shortcut, false).unwrap()),
                 enabled,
                 checked: None,

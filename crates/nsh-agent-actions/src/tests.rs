@@ -78,8 +78,11 @@ impl Scene for WithNodes {
     fn horizontal(&self, id: NodeId) -> Result<bool, String> {
         self.2.horizontal(id)
     }
-    fn texts(&self) -> Result<Vec<String>, String> {
-        self.2.texts()
+    fn texts(&self, selector: Option<&str>) -> Result<Vec<String>, String> {
+        self.2.texts(selector)
+    }
+    fn layout_nodes(&self) -> Result<Vec<nsh_dev::protocol::LayoutNode>, String> {
+        self.2.layout_nodes()
     }
     fn count(&self, selector: &str) -> Result<usize, String> {
         self.2.count(selector)
@@ -1477,8 +1480,11 @@ fn secondary_press_scroll_clear_rechecks_post_scroll_tree_and_preserves_scroll_c
         fn horizontal(&self, id: NodeId) -> Result<bool, String> {
             self.remote.horizontal(id)
         }
-        fn texts(&self) -> Result<Vec<String>, String> {
-            self.remote.texts()
+        fn texts(&self, selector: Option<&str>) -> Result<Vec<String>, String> {
+            self.remote.texts(selector)
+        }
+        fn layout_nodes(&self) -> Result<Vec<nsh_dev::protocol::LayoutNode>, String> {
+            self.remote.layout_nodes()
         }
         fn count(&self, selector: &str) -> Result<usize, String> {
             self.remote.count(selector)

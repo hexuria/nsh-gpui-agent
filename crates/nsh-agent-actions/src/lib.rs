@@ -4337,7 +4337,7 @@ impl Agent {
     }
 
     fn on_screen(&self) -> String {
-        let texts = self.scene.texts().unwrap_or_default();
+        let texts = self.scene.texts(None).unwrap_or_default();
         format!(
             "on screen: [{}]",
             nsh_testing::screen_texts(&texts, Some(nsh_testing::SCREEN_TEXT_LIMIT))

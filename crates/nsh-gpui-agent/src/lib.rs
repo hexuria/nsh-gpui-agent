@@ -1600,6 +1600,7 @@ mod tests {
             Ok(nsh_testing::agent::Activity {
                 batches: self.1,
                 since_last: Some(std::time::Duration::ZERO),
+                batches_before_app: 0,
             })
         }
 
@@ -1631,7 +1632,11 @@ mod tests {
             Ok(false)
         }
 
-        fn texts(&self) -> Result<Vec<String>, String> {
+        fn texts(&self, _: Option<&str>) -> Result<Vec<String>, String> {
+            Ok(Vec::new())
+        }
+
+        fn layout_nodes(&self) -> Result<Vec<nsh_dev::protocol::LayoutNode>, String> {
             Ok(Vec::new())
         }
 

@@ -26,27 +26,27 @@ NSH itself keeps only a few small doors. Nothing is published to crates.io: depe
 
 ## Which NSH to use
 
-**Use the pinned commit below from `https://github.com/hexuria/nsh`, branch `gpui-agent`.**
+**Use the pinned commit below from `https://github.com/hexuria/nsh`, branch `line/0.11.1`.**
 Upstream NSH on its own does not have the required doors.
 
 | | |
 |---|---|
 | Repository | `https://github.com/hexuria/nsh` |
-| Branch | `gpui-agent` |
+| Branch | `line/0.11.1` |
 | What it is | An upstream release of `longbridge/nsh` plus a small set of doors, and nothing else |
-| Upstream release it sits on | `v0.6.1` (`2f51d8611`) |
-| Dependency pin (`Cargo.toml`, every `nsh-*` crate) | [`0f30629ee`](https://github.com/hexuria/nsh/commit/0f30629eef612af3547c88c05af7db8ca2b68778) |
-| The doors | `SOCKET.md` at the root of that branch lists every one |
+| Upstream release it sits on | `v0.11.1` (`9b9260cd8`) |
+| Dependency pin (`Cargo.toml`, every `nsh-*` crate) | [`e3d985624`](https://github.com/hexuria/nsh/commit/e3d9856245ce3c8475df9f5fbe8890f1f2db772d) |
+| The doors | The commits of that branch above the upstream release, one per platform |
 
 A *door* is a small change that makes something in NSH public: an accessor, or a hook that calls out. A door holds
 no logic. This repository needs a few of them, and upstream NSH does not have them yet, which is the only reason a
 fork is involved. If upstream takes the doors, this section changes to "use upstream NSH".
 
-The branch is rebased onto each new upstream release, so depend on a commit, not on the branch name:
+Each upstream release gets a line of its own, so depend on a commit, not on the branch name:
 
 ```toml
 [dependencies]
-nsh-testing = { git = "https://github.com/hexuria/nsh", rev = "0f30629eef612af3547c88c05af7db8ca2b68778", default-features = false, features = ["agent"] }
+nsh-testing = { git = "https://github.com/hexuria/nsh", rev = "e3d9856245ce3c8475df9f5fbe8890f1f2db772d", default-features = false, features = ["agent"] }
 ```
 
 ## Using it from an app

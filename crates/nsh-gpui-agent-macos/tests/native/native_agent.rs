@@ -502,7 +502,7 @@ fn named_click_changes_only_secondary(agent: TestAgent, model: Arc<Model>, secon
         // The press lands now; the count's text arrives with a later mount batch.
         let deadline = Instant::now() + Duration::from_secs(5);
         while !model
-            .texts()
+            .texts(None)
             .unwrap()
             .iter()
             .any(|text| text == "Secondary count: 1")
@@ -511,7 +511,7 @@ fn named_click_changes_only_secondary(agent: TestAgent, model: Arc<Model>, secon
                 Instant::now() < deadline,
                 "the secondary count never updated: clicks {}, texts {:?}",
                 SECONDARY_CLICKS.load(Ordering::SeqCst),
-                model.texts()
+                model.texts(None)
             );
             std::thread::sleep(Duration::from_millis(10));
         }
