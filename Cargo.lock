@@ -3356,7 +3356,7 @@ dependencies = [
 [[package]]
 name = "nsh-base"
 version = "0.12.0"
-source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
+source = "git+https://github.com/hexuria/nsh?rev=a49f4ef3146e6eb46ccda93ca05d0ed5941afba3#a49f4ef3146e6eb46ccda93ca05d0ed5941afba3"
 dependencies = [
  "chrono",
  "html5ever",
@@ -3389,7 +3389,7 @@ dependencies = [
 [[package]]
 name = "nsh-bundler"
 version = "0.12.0"
-source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
+source = "git+https://github.com/hexuria/nsh?rev=a49f4ef3146e6eb46ccda93ca05d0ed5941afba3#a49f4ef3146e6eb46ccda93ca05d0ed5941afba3"
 dependencies = [
  "anyhow",
  "dunce",
@@ -3420,7 +3420,7 @@ dependencies = [
 [[package]]
 name = "nsh-cli"
 version = "0.12.0"
-source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
+source = "git+https://github.com/hexuria/nsh?rev=a49f4ef3146e6eb46ccda93ca05d0ed5941afba3#a49f4ef3146e6eb46ccda93ca05d0ed5941afba3"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3466,7 +3466,7 @@ dependencies = [
 [[package]]
 name = "nsh-core"
 version = "0.12.0"
-source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
+source = "git+https://github.com/hexuria/nsh?rev=a49f4ef3146e6eb46ccda93ca05d0ed5941afba3#a49f4ef3146e6eb46ccda93ca05d0ed5941afba3"
 dependencies = [
  "cap-std",
  "crc32fast",
@@ -3510,7 +3510,7 @@ dependencies = [
 [[package]]
 name = "nsh-dev"
 version = "0.12.0"
-source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
+source = "git+https://github.com/hexuria/nsh?rev=a49f4ef3146e6eb46ccda93ca05d0ed5941afba3#a49f4ef3146e6eb46ccda93ca05d0ed5941afba3"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3527,7 +3527,7 @@ dependencies = [
 [[package]]
 name = "nsh-engine"
 version = "0.12.0"
-source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
+source = "git+https://github.com/hexuria/nsh?rev=a49f4ef3146e6eb46ccda93ca05d0ed5941afba3#a49f4ef3146e6eb46ccda93ca05d0ed5941afba3"
 dependencies = [
  "block2",
  "crossbeam-channel",
@@ -3557,7 +3557,7 @@ dependencies = [
 [[package]]
 name = "nsh-gpu"
 version = "0.12.0"
-source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
+source = "git+https://github.com/hexuria/nsh?rev=a49f4ef3146e6eb46ccda93ca05d0ed5941afba3#a49f4ef3146e6eb46ccda93ca05d0ed5941afba3"
 dependencies = [
  "js-sys",
  "log",
@@ -3687,7 +3687,7 @@ dependencies = [
 [[package]]
 name = "nsh-i18n"
 version = "0.12.0"
-source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
+source = "git+https://github.com/hexuria/nsh?rev=a49f4ef3146e6eb46ccda93ca05d0ed5941afba3#a49f4ef3146e6eb46ccda93ca05d0ed5941afba3"
 dependencies = [
  "jiff-tzdb",
  "rust-i18n-support",
@@ -3697,7 +3697,7 @@ dependencies = [
 [[package]]
 name = "nsh-ios-host"
 version = "0.12.0"
-source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
+source = "git+https://github.com/hexuria/nsh?rev=a49f4ef3146e6eb46ccda93ca05d0ed5941afba3#a49f4ef3146e6eb46ccda93ca05d0ed5941afba3"
 dependencies = [
  "log",
  "nsh-base",
@@ -3709,7 +3709,7 @@ dependencies = [
 [[package]]
 name = "nsh-js"
 version = "0.12.0"
-source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
+source = "git+https://github.com/hexuria/nsh?rev=a49f4ef3146e6eb46ccda93ca05d0ed5941afba3#a49f4ef3146e6eb46ccda93ca05d0ed5941afba3"
 dependencies = [
  "futures-util",
  "icu_normalizer",
@@ -3734,7 +3734,7 @@ dependencies = [
 [[package]]
 name = "nsh-linux-host"
 version = "0.12.0"
-source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
+source = "git+https://github.com/hexuria/nsh?rev=a49f4ef3146e6eb46ccda93ca05d0ed5941afba3#a49f4ef3146e6eb46ccda93ca05d0ed5941afba3"
 dependencies = [
  "log",
  "nsh-base",
@@ -3746,7 +3746,7 @@ dependencies = [
 [[package]]
 name = "nsh-macos-host"
 version = "0.12.0"
-source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
+source = "git+https://github.com/hexuria/nsh?rev=a49f4ef3146e6eb46ccda93ca05d0ed5941afba3#a49f4ef3146e6eb46ccda93ca05d0ed5941afba3"
 dependencies = [
  "log",
  "nsh-base",
@@ -3758,7 +3758,7 @@ dependencies = [
 [[package]]
 name = "nsh-macros"
 version = "0.12.0"
-source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
+source = "git+https://github.com/hexuria/nsh?rev=a49f4ef3146e6eb46ccda93ca05d0ed5941afba3#a49f4ef3146e6eb46ccda93ca05d0ed5941afba3"
 dependencies = [
  "imagesize",
  "proc-macro2",
@@ -3771,7 +3771,7 @@ dependencies = [
 [[package]]
 name = "nsh-package"
 version = "0.12.0"
-source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
+source = "git+https://github.com/hexuria/nsh?rev=a49f4ef3146e6eb46ccda93ca05d0ed5941afba3#a49f4ef3146e6eb46ccda93ca05d0ed5941afba3"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -3786,7 +3786,7 @@ dependencies = [
 [[package]]
 name = "nsh-platform-android"
 version = "0.12.0"
-source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
+source = "git+https://github.com/hexuria/nsh?rev=a49f4ef3146e6eb46ccda93ca05d0ed5941afba3#a49f4ef3146e6eb46ccda93ca05d0ed5941afba3"
 dependencies = [
  "jni 0.21.1",
  "jni 0.22.4",
@@ -3808,7 +3808,7 @@ dependencies = [
 [[package]]
 name = "nsh-platform-apple"
 version = "0.12.0"
-source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
+source = "git+https://github.com/hexuria/nsh?rev=a49f4ef3146e6eb46ccda93ca05d0ed5941afba3#a49f4ef3146e6eb46ccda93ca05d0ed5941afba3"
 dependencies = [
  "block2",
  "cc",
@@ -3834,7 +3834,7 @@ dependencies = [
 [[package]]
 name = "nsh-platform-ios"
 version = "0.12.0"
-source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
+source = "git+https://github.com/hexuria/nsh?rev=a49f4ef3146e6eb46ccda93ca05d0ed5941afba3#a49f4ef3146e6eb46ccda93ca05d0ed5941afba3"
 dependencies = [
  "block2",
  "dispatch2",
@@ -3864,7 +3864,7 @@ dependencies = [
 [[package]]
 name = "nsh-platform-linux"
 version = "0.12.0"
-source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
+source = "git+https://github.com/hexuria/nsh?rev=a49f4ef3146e6eb46ccda93ca05d0ed5941afba3#a49f4ef3146e6eb46ccda93ca05d0ed5941afba3"
 dependencies = [
  "crossbeam-channel",
  "gtk4",
@@ -3887,7 +3887,7 @@ dependencies = [
 [[package]]
 name = "nsh-platform-macos"
 version = "0.12.0"
-source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
+source = "git+https://github.com/hexuria/nsh?rev=a49f4ef3146e6eb46ccda93ca05d0ed5941afba3#a49f4ef3146e6eb46ccda93ca05d0ed5941afba3"
 dependencies = [
  "block2",
  "crossbeam-channel",
@@ -3918,7 +3918,7 @@ dependencies = [
 [[package]]
 name = "nsh-platform-windows"
 version = "0.12.0"
-source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
+source = "git+https://github.com/hexuria/nsh?rev=a49f4ef3146e6eb46ccda93ca05d0ed5941afba3#a49f4ef3146e6eb46ccda93ca05d0ed5941afba3"
 dependencies = [
  "cc",
  "crossbeam-channel",
@@ -3944,7 +3944,7 @@ dependencies = [
 [[package]]
 name = "nsh-testing"
 version = "0.12.0"
-source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
+source = "git+https://github.com/hexuria/nsh?rev=a49f4ef3146e6eb46ccda93ca05d0ed5941afba3#a49f4ef3146e6eb46ccda93ca05d0ed5941afba3"
 dependencies = [
  "base64 0.22.1",
  "crossbeam-channel",
@@ -3967,7 +3967,7 @@ dependencies = [
 [[package]]
 name = "nsh-updater"
 version = "0.12.0"
-source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
+source = "git+https://github.com/hexuria/nsh?rev=a49f4ef3146e6eb46ccda93ca05d0ed5941afba3#a49f4ef3146e6eb46ccda93ca05d0ed5941afba3"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -3987,7 +3987,7 @@ dependencies = [
 [[package]]
 name = "nsh-windows-host"
 version = "0.12.0"
-source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
+source = "git+https://github.com/hexuria/nsh?rev=a49f4ef3146e6eb46ccda93ca05d0ed5941afba3#a49f4ef3146e6eb46ccda93ca05d0ed5941afba3"
 dependencies = [
  "log",
  "nsh-base",

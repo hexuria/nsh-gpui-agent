@@ -35,7 +35,7 @@ Upstream NSH on its own does not have the required doors.
 | Branch | `line/0.12.0` |
 | What it is | An upstream release of `longbridge/nsh` plus a small set of doors, and nothing else |
 | Upstream release it sits on | `v0.12.0` (`7b4d3a743`) |
-| Dependency pin (`Cargo.toml`, every `nsh-*` crate) | [`b8144d36e`](https://github.com/hexuria/nsh/commit/b8144d36e07936be2f43c4201178fee2864bcd3b) |
+| Dependency pin (`Cargo.toml`, every `nsh-*` crate) | [`a49f4ef31`](https://github.com/hexuria/nsh/commit/a49f4ef3146e6eb46ccda93ca05d0ed5941afba3) |
 | The doors | The commits of that branch above the upstream release, one per platform |
 
 A *door* is a small change that makes something in NSH public: an accessor, or a hook that calls out. A door holds
@@ -46,7 +46,7 @@ Each upstream release gets a line of its own, so depend on a commit, not on the 
 
 ```toml
 [dependencies]
-nsh-testing = { git = "https://github.com/hexuria/nsh", rev = "b8144d36e07936be2f43c4201178fee2864bcd3b", default-features = false, features = ["agent"] }
+nsh-testing = { git = "https://github.com/hexuria/nsh", rev = "a49f4ef3146e6eb46ccda93ca05d0ed5941afba3", default-features = false, features = ["agent"] }
 ```
 
 ## Using it from an app
