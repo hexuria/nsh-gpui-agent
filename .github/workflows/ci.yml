@@ -1,7 +1,7 @@
 name: CI
 
 # Each platform crate is an empty crate on the wrong system, so it is built and tested on its own system.
-# The NSH these crates build against is the commit pinned in Cargo.toml (hexuria/nsh, branch line/0.11.1).
+# The NSH these crates build against is the commit pinned in Cargo.toml (hexuria/nsh, branch line/0.12.0).
 on:
   push:
     branches: [main]

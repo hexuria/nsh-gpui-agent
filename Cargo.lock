@@ -444,6 +444,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2f6c7dbe95a6ed67ad9f18e57daf93a2f034c524b99fd2b76d18fdfeb6660aa"
 dependencies = [
  "hybrid-array",
+ "zeroize",
 ]
 
 [[package]]
@@ -1187,6 +1188,7 @@ dependencies = [
  "const-oid",
  "crypto-common 0.2.2",
  "ctutils",
+ "zeroize",
 ]
 
 [[package]]
@@ -3353,8 +3355,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-base"
-version = "0.11.1"
-source = "git+https://github.com/hexuria/nsh?rev=83abd2e308aa0b2ac89ce148286f04acbc8d54c1#83abd2e308aa0b2ac89ce148286f04acbc8d54c1"
+version = "0.12.0"
+source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
 dependencies = [
  "chrono",
  "html5ever",
@@ -3386,8 +3388,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-bundler"
-version = "0.11.1"
-source = "git+https://github.com/hexuria/nsh?rev=83abd2e308aa0b2ac89ce148286f04acbc8d54c1#83abd2e308aa0b2ac89ce148286f04acbc8d54c1"
+version = "0.12.0"
+source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
 dependencies = [
  "anyhow",
  "dunce",
@@ -3417,8 +3419,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-cli"
-version = "0.11.1"
-source = "git+https://github.com/hexuria/nsh?rev=83abd2e308aa0b2ac89ce148286f04acbc8d54c1#83abd2e308aa0b2ac89ce148286f04acbc8d54c1"
+version = "0.12.0"
+source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3463,8 +3465,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-core"
-version = "0.11.1"
-source = "git+https://github.com/hexuria/nsh?rev=83abd2e308aa0b2ac89ce148286f04acbc8d54c1#83abd2e308aa0b2ac89ce148286f04acbc8d54c1"
+version = "0.12.0"
+source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
 dependencies = [
  "cap-std",
  "crc32fast",
@@ -3498,6 +3500,7 @@ dependencies = [
  "tokio-tungstenite 0.28.0",
  "unicode-linebreak",
  "unicode-properties",
+ "unicode-segmentation",
  "ureq",
  "url",
  "windows-sys 0.61.2",
@@ -3506,8 +3509,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-dev"
-version = "0.11.1"
-source = "git+https://github.com/hexuria/nsh?rev=83abd2e308aa0b2ac89ce148286f04acbc8d54c1#83abd2e308aa0b2ac89ce148286f04acbc8d54c1"
+version = "0.12.0"
+source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3523,8 +3526,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-engine"
-version = "0.11.1"
-source = "git+https://github.com/hexuria/nsh?rev=83abd2e308aa0b2ac89ce148286f04acbc8d54c1#83abd2e308aa0b2ac89ce148286f04acbc8d54c1"
+version = "0.12.0"
+source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
 dependencies = [
  "block2",
  "crossbeam-channel",
@@ -3553,8 +3556,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-gpu"
-version = "0.11.1"
-source = "git+https://github.com/hexuria/nsh?rev=83abd2e308aa0b2ac89ce148286f04acbc8d54c1#83abd2e308aa0b2ac89ce148286f04acbc8d54c1"
+version = "0.12.0"
+source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
 dependencies = [
  "js-sys",
  "log",
@@ -3683,8 +3686,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-i18n"
-version = "0.11.1"
-source = "git+https://github.com/hexuria/nsh?rev=83abd2e308aa0b2ac89ce148286f04acbc8d54c1#83abd2e308aa0b2ac89ce148286f04acbc8d54c1"
+version = "0.12.0"
+source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
 dependencies = [
  "jiff-tzdb",
  "rust-i18n-support",
@@ -3693,8 +3696,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-ios-host"
-version = "0.11.1"
-source = "git+https://github.com/hexuria/nsh?rev=83abd2e308aa0b2ac89ce148286f04acbc8d54c1#83abd2e308aa0b2ac89ce148286f04acbc8d54c1"
+version = "0.12.0"
+source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
 dependencies = [
  "log",
  "nsh-base",
@@ -3705,11 +3708,10 @@ dependencies = [
 
 [[package]]
 name = "nsh-js"
-version = "0.11.1"
-source = "git+https://github.com/hexuria/nsh?rev=83abd2e308aa0b2ac89ce148286f04acbc8d54c1#83abd2e308aa0b2ac89ce148286f04acbc8d54c1"
+version = "0.12.0"
+source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
 dependencies = [
  "futures-util",
- "getrandom 0.4.4",
  "icu_normalizer",
  "libc",
  "log",
@@ -3731,8 +3733,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-linux-host"
-version = "0.11.1"
-source = "git+https://github.com/hexuria/nsh?rev=83abd2e308aa0b2ac89ce148286f04acbc8d54c1#83abd2e308aa0b2ac89ce148286f04acbc8d54c1"
+version = "0.12.0"
+source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
 dependencies = [
  "log",
  "nsh-base",
@@ -3743,8 +3745,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-macos-host"
-version = "0.11.1"
-source = "git+https://github.com/hexuria/nsh?rev=83abd2e308aa0b2ac89ce148286f04acbc8d54c1#83abd2e308aa0b2ac89ce148286f04acbc8d54c1"
+version = "0.12.0"
+source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
 dependencies = [
  "log",
  "nsh-base",
@@ -3755,8 +3757,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-macros"
-version = "0.11.1"
-source = "git+https://github.com/hexuria/nsh?rev=83abd2e308aa0b2ac89ce148286f04acbc8d54c1#83abd2e308aa0b2ac89ce148286f04acbc8d54c1"
+version = "0.12.0"
+source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
 dependencies = [
  "imagesize",
  "proc-macro2",
@@ -3768,8 +3770,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-package"
-version = "0.11.1"
-source = "git+https://github.com/hexuria/nsh?rev=83abd2e308aa0b2ac89ce148286f04acbc8d54c1#83abd2e308aa0b2ac89ce148286f04acbc8d54c1"
+version = "0.12.0"
+source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -3783,8 +3785,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-platform-android"
-version = "0.11.1"
-source = "git+https://github.com/hexuria/nsh?rev=83abd2e308aa0b2ac89ce148286f04acbc8d54c1#83abd2e308aa0b2ac89ce148286f04acbc8d54c1"
+version = "0.12.0"
+source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
 dependencies = [
  "jni 0.21.1",
  "jni 0.22.4",
@@ -3805,8 +3807,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-platform-apple"
-version = "0.11.1"
-source = "git+https://github.com/hexuria/nsh?rev=83abd2e308aa0b2ac89ce148286f04acbc8d54c1#83abd2e308aa0b2ac89ce148286f04acbc8d54c1"
+version = "0.12.0"
+source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
 dependencies = [
  "block2",
  "cc",
@@ -3831,8 +3833,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-platform-ios"
-version = "0.11.1"
-source = "git+https://github.com/hexuria/nsh?rev=83abd2e308aa0b2ac89ce148286f04acbc8d54c1#83abd2e308aa0b2ac89ce148286f04acbc8d54c1"
+version = "0.12.0"
+source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
 dependencies = [
  "block2",
  "dispatch2",
@@ -3861,8 +3863,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-platform-linux"
-version = "0.11.1"
-source = "git+https://github.com/hexuria/nsh?rev=83abd2e308aa0b2ac89ce148286f04acbc8d54c1#83abd2e308aa0b2ac89ce148286f04acbc8d54c1"
+version = "0.12.0"
+source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
 dependencies = [
  "crossbeam-channel",
  "gtk4",
@@ -3884,8 +3886,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-platform-macos"
-version = "0.11.1"
-source = "git+https://github.com/hexuria/nsh?rev=83abd2e308aa0b2ac89ce148286f04acbc8d54c1#83abd2e308aa0b2ac89ce148286f04acbc8d54c1"
+version = "0.12.0"
+source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
 dependencies = [
  "block2",
  "crossbeam-channel",
@@ -3915,8 +3917,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-platform-windows"
-version = "0.11.1"
-source = "git+https://github.com/hexuria/nsh?rev=83abd2e308aa0b2ac89ce148286f04acbc8d54c1#83abd2e308aa0b2ac89ce148286f04acbc8d54c1"
+version = "0.12.0"
+source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
 dependencies = [
  "cc",
  "crossbeam-channel",
@@ -3941,8 +3943,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-testing"
-version = "0.11.1"
-source = "git+https://github.com/hexuria/nsh?rev=83abd2e308aa0b2ac89ce148286f04acbc8d54c1#83abd2e308aa0b2ac89ce148286f04acbc8d54c1"
+version = "0.12.0"
+source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
 dependencies = [
  "base64 0.22.1",
  "crossbeam-channel",
@@ -3964,8 +3966,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-updater"
-version = "0.11.1"
-source = "git+https://github.com/hexuria/nsh?rev=83abd2e308aa0b2ac89ce148286f04acbc8d54c1#83abd2e308aa0b2ac89ce148286f04acbc8d54c1"
+version = "0.12.0"
+source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -3984,8 +3986,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-windows-host"
-version = "0.11.1"
-source = "git+https://github.com/hexuria/nsh?rev=83abd2e308aa0b2ac89ce148286f04acbc8d54c1#83abd2e308aa0b2ac89ce148286f04acbc8d54c1"
+version = "0.12.0"
+source = "git+https://github.com/hexuria/nsh?rev=b8144d36e07936be2f43c4201178fee2864bcd3b#b8144d36e07936be2f43c4201178fee2864bcd3b"
 dependencies = [
  "log",
  "nsh-base",
@@ -5027,9 +5029,9 @@ checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
 
 [[package]]
 name = "pkcs1"
-version = "0.8.0-rc.5"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f485dbafe293ea6ccaa7d82bc591651a796eb8a9aec3df040b057b706073dbc3"
+checksum = "6250dd7321adbe93d12b750aee0ced159fd13e77f625edcdf1cb6f83cd99f650"
 dependencies = [
  "der",
  "spki",
@@ -5294,9 +5296,9 @@ dependencies = [
 
 [[package]]
 name = "quickjs-jit"
-version = "0.15.3"
+version = "0.15.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "01581d3951cc9cedf06010a2eefd706bec0f3982c4a716858f8702d9b6950c3b"
+checksum = "48487f1ec2ccc6ec81a9a77e979d3848c0081ffecc773aa5950c1adcbd1ea85b"
 dependencies = [
  "quickjs-jit-core",
  "quickjs-jit-macro",
@@ -5304,9 +5306,9 @@ dependencies = [
 
 [[package]]
 name = "quickjs-jit-core"
-version = "0.15.3"
+version = "0.15.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0fa65319e1ac5bdd978a7f43182dd7159a41360bc5b99641dd37230ec45847b9"
+checksum = "3781a2d0c45db2b7543ae16b86747b463bcf38861514495af5294067e9b35492"
 dependencies = [
  "async-lock",
  "half",
@@ -5317,9 +5319,9 @@ dependencies = [
 
 [[package]]
 name = "quickjs-jit-macro"
-version = "0.15.3"
+version = "0.15.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aa1c2cbf41c04874d54796c7bbc0d3128dc4e41d9035c8ef40659287d6a99939"
+checksum = "30f1ffae2df36220c7b5c319b425814ca0b153b63b3386df11751ea5d52f0ec1"
 dependencies = [
  "convert_case",
  "indexmap",
@@ -5332,9 +5334,9 @@ dependencies = [
 
 [[package]]
 name = "quickjs-jit-stdlib"
-version = "0.15.3"
+version = "0.15.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "194636e38eda3b4142c65a263b6f4a3f513decf8badd7a583e95df812dca5055"
+checksum = "40da8fa07d5d3a042ca6e56ebfd889d9fb7d468781b26fedc0d2d414492f4164"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -5391,9 +5393,9 @@ dependencies = [
 
 [[package]]
 name = "quickjs-jit-sys"
-version = "0.15.3"
+version = "0.15.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "799b2000a4ae845191d883d37cc64d2a4b359243e6a6801ff1d90b4918e5981d"
+checksum = "b080a8d1fd3ce6ccfe918aa99f09d574a1fdb8ecfc6461aeaae5f435a342d3af"
 dependencies = [
  "bindgen",
  "cc",
@@ -6218,14 +6220,16 @@ dependencies = [
 
 [[package]]
 name = "rsa"
-version = "0.10.0-rc.19"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "33405e321e16ef941ca66e254f6904c3aafd3c7ff001fb88bf11c73eb75c2b85"
+checksum = "23e77fd77e0dea28b3011fd62d15445b7de7959333b0276d930e03be0f755699"
 dependencies = [
  "const-oid",
  "crypto-bigint",
+ "crypto-common 0.2.2",
  "crypto-primes",
  "digest 0.11.3",
+ "hmac 0.13.0",
  "pkcs1",
  "pkcs8",
  "rand_core 0.10.1",

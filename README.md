@@ -26,16 +26,16 @@ NSH itself keeps only a few small doors. Nothing is published to crates.io: depe
 
 ## Which NSH to use
 
-**Use the pinned commit below from `https://github.com/hexuria/nsh`, branch `line/0.11.1`.**
+**Use the pinned commit below from `https://github.com/hexuria/nsh`, branch `line/0.12.0`.**
 Upstream NSH on its own does not have the required doors.
 
 | | |
 |---|---|
 | Repository | `https://github.com/hexuria/nsh` |
-| Branch | `line/0.11.1` |
+| Branch | `line/0.12.0` |
 | What it is | An upstream release of `longbridge/nsh` plus a small set of doors, and nothing else |
-| Upstream release it sits on | `v0.11.1` (`9b9260cd8`) |
-| Dependency pin (`Cargo.toml`, every `nsh-*` crate) | [`83abd2e30`](https://github.com/hexuria/nsh/commit/83abd2e308aa0b2ac89ce148286f04acbc8d54c1) |
+| Upstream release it sits on | `v0.12.0` (`7b4d3a743`) |
+| Dependency pin (`Cargo.toml`, every `nsh-*` crate) | [`b8144d36e`](https://github.com/hexuria/nsh/commit/b8144d36e07936be2f43c4201178fee2864bcd3b) |
 | The doors | The commits of that branch above the upstream release, one per platform |
 
 A *door* is a small change that makes something in NSH public: an accessor, or a hook that calls out. A door holds
@@ -46,7 +46,7 @@ Each upstream release gets a line of its own, so depend on a commit, not on the 
 
 ```toml
 [dependencies]
-nsh-testing = { git = "https://github.com/hexuria/nsh", rev = "83abd2e308aa0b2ac89ce148286f04acbc8d54c1", default-features = false, features = ["agent"] }
+nsh-testing = { git = "https://github.com/hexuria/nsh", rev = "b8144d36e07936be2f43c4201178fee2864bcd3b", default-features = false, features = ["agent"] }
 ```
 
 ## Using it from an app
