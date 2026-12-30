@@ -256,6 +256,7 @@ fn semantic_role(role: AccessibilityRole, kind: Option<ViewKind>, pressable: boo
         AccessibilityRole::AlertDialog => "alertdialog",
         AccessibilityRole::Textbox => "textbox",
         AccessibilityRole::TabPanel => "tabpanel",
+        AccessibilityRole::Splitter => "splitter",
     }
 }
 
